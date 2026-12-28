@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Mon intermittence</title>
+<meta name="description" content="Suivi personnel des prestas, documents et heures d'un intermittent du spectacle. Fonctionne hors ligne, données sur l'appareil.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#a8321f">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icone-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icone-192.png">
+<link rel="stylesheet" href="css/appli.css">
+<script src="js/vue.js"></script>
+</head>
+<body>
+<header><div class="wrap"><div class="top"><h1 id="vtitle">Mon intermittence</h1><span class="sub" id="hdrDate"></span></div><div class="sub" id="hdrSub" hidden></div></div></header>
+<div id="loadnote"></div><div id="offbar" hidden></div>
+
+<main>
+<section id="v-accueil"><div class="wrap" id="bienvenue" hidden><div class="card"><b>Bienvenue</b><p class="small" style="margin:4px 0 10px">Cette appli fonctionne sans connexion et garde tout sur cet appareil. Pour retrouver tes prestas et tes documents, importe la sauvegarde de ton appli actuelle.</p><button class="btn" id="imGo0" style="width:100%">Importer ma sauvegarde</button><p class="small mute" style="margin:10px 0 0">Tu peux aussi commencer de zéro : indique ta date anniversaire dans Réglages, puis ajoute une presta dans Planning.</p></div></div>
+  <div class="hero"><div class="wrap">
+    <div class="persel" id="perSel"></div>
+    <div class="small" style="opacity:.85" id="perLabel">Heures validées sur ta période</div>
+    <div class="count"><span class="big" id="hValide">–</span><span class="of" id="ofTxt">/ 507 h</span></div>
+    <div class="gauge" id="gauge"></div>
+    <div class="legend" id="legend"></div>
+  </div></div>
+  <div class="wrap" id="hw">
+    <div class="kpis">
+      <div class="kpi"><b class="big" id="kJours">–</b><span id="kJoursL">jours avant ta date anniversaire</span></div>
+      <div class="kpi"><b class="big" id="kManque">–</b><span id="kManqueL">heures qui manquent</span></div>
+    </div>
+    <div class="rev" id="rev" style="margin-top:10px"></div>
+    <div id="ftAlert"></div>
+    <div class="card todo" id="todo" hidden></div>
+    <p id="verdict" class="card" style="margin:12px 0 0"></p>
+    <h2 class="plein">Heures par mois</h2>
+    <div class="card plein" id="barsC"><div class="bars" id="bars"></div><div class="blab" id="blab"></div></div>
+    <div class="card plein" id="dlC" style="margin-top:12px"><b>Mes documents sur cette période</b><p class="small mute" id="dlInfo" style="margin:4px 0 10px"></p><button class="btn" id="dlZip" style="width:100%">Télécharger le dossier (.zip)</button><p class="small" id="dlMsg"></p></div>
+    <h2 id="nextH">Prochaines prestas</h2>
+    <div class="list" id="next"></div>
+  </div>
+</section>
+
+<section id="v-agenda" hidden><div class="wrap">
+  <div class="calhead"><h2 id="calTitle"></h2><div class="calnav"><button id="prevM" aria-label="Mois précédent">‹</button><button id="todayM">Auj.</button><button id="nextM" aria-label="Mois suivant">›</button></div></div>
+  <div class="toggle" id="calModes"><button data-cm="plan" aria-pressed="true">Planning</button><button data-cm="dispo" aria-pressed="false">Dispos</button><button data-cm="decl" class="plein" aria-pressed="false">Jours déclarés</button><button class="btn2" id="expDispo" style="margin-left:auto">Exporter mes dispos</button><button class="btn" id="addAg">+ Presta</button></div>
+  <div class="grid" id="cal"></div>
+  <div class="msum" id="msum"></div>
+  <p class="small mute">Touche un jour pour voir ou ajouter une presta. En vue Dispos : vert libre, orange en option, rouge indispo, gris pris.</p>
+</div></section>
+
+<section id="v-contrats" hidden><div class="wrap">
+  <button class="btn" id="docAdd" style="width:100%;margin-top:12px">+ Ajouter des documents</button>
+  <h3 style="margin:22px 0 6px">Mes documents</h3>
+  <input type="search" id="dQ" placeholder="Chercher une société ou un fichier…">
+  <div class="chips" id="dChips"></div>
+  <div class="persel light" id="dpM" style="margin:4px 0 8px"><button type="button" data-dm="mois">Mois</button><button type="button" data-dm="annee">Année</button><button type="button" data-dm="inter">Intermittence</button><button type="button" data-dm="periode">Période</button></div>
+  <div id="dpW1" class="f2"><div><label for="dpMo">Mois</label><select id="dpMo"></select></div><div><label for="dpY">Année</label><select id="dpY"></select></div></div>
+  <div id="dpW2"><div class="persel light" id="dpK" style="margin-bottom:4px"></div><p class="small mute" id="dpKd" style="margin:0"></p></div>
+  <div id="dpW3" class="f2"><div><label for="dpD">Du</label><input type="date" id="dpD"></div><div><label for="dpF">Au</label><input type="date" id="dpF"></div></div>
+  <button class="btn2" id="dZip" style="width:100%;margin-top:10px">Télécharger les documents de la période (.zip)</button><p class="small" id="dZipMsg"></p>
+  <div id="dList"></div>
+  <div id="oldDocs" hidden><div class="actions"><button class="btn" id="addAem">Ajouter une AEM (PDF ou photo)</button><button class="btn2" id="addMan">Saisie à la main</button><button class="btn2" id="addFT" style="grid-column:1/-1">+ Paiement France Travail</button></div>
+  <div id="ftAlert2"></div>
+  <div id="drop">Ou dépose tes PDF ici</div>
+  <input type="file" id="file" accept="application/pdf,image/*" multiple hidden>
+  <input type="search" id="q" placeholder="Chercher un employeur…" style="margin-top:12px">
+  <div class="chips" id="chips"></div>
+  <div id="clist"></div></div>
+</div></section>
+
+<section id="v-prevision" hidden><div class="wrap">
+  <div class="persel light" id="stM" style="margin:4px 0 8px"><button type="button" data-stm="inter">Intermittence</button><button type="button" data-stm="annee">Année</button><button type="button" data-stm="mois">Mois</button></div>
+  <div id="stW1"><div class="persel light" id="stK" style="margin-bottom:4px"></div></div>
+  <div id="stW2" class="f2"><div id="stMoW"><label for="stMo">Mois</label><select id="stMo"></select></div><div><label for="stY">Année</label><select id="stY"></select></div></div>
+  <p class="small mute" id="stDates" style="margin:4px 0 10px"></p>
+  <div class="sth" id="stH"></div>
+  <div class="card shcard"><div class="shead"><b>Part de chaque société</b><div class="persel light" id="shM"><button type="button" data-shm="h" aria-pressed="true">Heures</button><button type="button" data-shm="b" aria-pressed="false">Rémunération</button></div></div>
+    <p class="small mute" style="margin:2px 0 10px">Prestas effectuées de la période. Coche + Confirmées ou + Options pour ajouter celles à venir. Touche une société dans la liste pour la masquer ou l'afficher.</p><div class="shcmpc" id="shCmp"></div><div class="share" id="shC"></div></div>
+  <div hidden><div class="persel" id="perSel2"></div><div class="proj" id="proj"></div></div>
+  <div hidden>
+  <h2>Mois par mois</h2>
+  <div class="card scroll"><table id="ptab"></table></div>
+  <p class="small mute" id="pnote"></p>
+  <h2>Par société</h2>
+  <div class="card">
+    <div class="persel light" id="socM" style="margin-bottom:10px"><button type="button" data-sm="mois">Mois</button><button type="button" data-sm="annee">Année</button><button type="button" data-sm="inter">Intermittence</button><button type="button" data-sm="periode">Période</button></div>
+    <div id="socW1" class="f2"><div><label for="socMo">Mois</label><select id="socMo"></select></div><div><label for="socY">Année</label><select id="socY"></select></div></div>
+    <div id="socW2"><div class="persel light" id="socK" style="margin-bottom:4px"></div><p class="small mute" id="socKd" style="margin:0"></p></div>
+    <div id="socW3" class="f2"><div><label for="socD">Du</label><input type="date" id="socD"></div><div><label for="socF">Au</label><input type="date" id="socF"></div></div>
+    <div class="scroll" style="margin-top:12px"><table id="socT"></table></div>
+    <p class="small mute" id="socN"></p>
+  </div>
+  </div>
+</div></section>
+
+<section id="v-reglages" hidden><div class="wrap">
+  <div class="set">
+    <div class="card"><b>Apparence</b><div class="persel light" id="sTheme" style="margin-top:8px"><button type="button" data-th="auto">Automatique</button><button type="button" data-th="light">Clair</button><button type="button" data-th="dark">Sombre</button></div><p class="small mute" style="margin:6px 0 0">« Automatique » suit le réglage de ton appareil.</p></div>
+    <div class="card"><label for="sAnniv">Ma date anniversaire France Travail (période en cours)</label><input type="date" id="sAnniv"><p class="small mute" style="margin:6px 0 10px">Elle est écrite sur ton courrier d'ouverture de droits.</p>
+      <div class="f2"><div><label for="sPrev">Date anniversaire précédente</label><input type="date" id="sPrev"></div><div><label for="sNext">Prochaine date anniversaire</label><input type="date" id="sNext"></div></div><p class="small mute" style="margin:6px 0 0">Facultatif. Laissées vides, elles sont calculées à 12 mois avant et après ta date actuelle.</p></div>
+    <div class="card"><label for="sObj">Heures à atteindre</label><input type="number" id="sObj" inputmode="numeric">
+      <label for="sPerso" style="margin-top:12px">Objectif personnel (en plus des 507 h)</label><select id="sPerso"><option value="none">Aucun</option><option value="per">Faire autant d'heures qu'une autre période</option><option value="h">Un nombre d'heures précis</option></select>
+      <div id="sPersoW1" style="margin-top:8px"><label for="sPersoK">Période de référence</label><select id="sPersoK"></select></div>
+      <div id="sPersoW2" style="margin-top:8px"><label for="sPersoH">Nombre d'heures</label><input type="number" id="sPersoH" inputmode="numeric"></div>
+      <p class="small mute" style="margin:6px 0 0">Il s'affiche sur la jauge par un second trait, doré.</p></div>
+    <div class="card"><div class="f2"><div><label for="sHj">Heures par jour par défaut</label><input type="number" id="sHj" inputmode="numeric"></div><div><label for="sTj">Tarif par jour par défaut (€ brut)</label><input type="number" id="sTj" inputmode="decimal"></div></div><p class="small mute" style="margin:6px 0 0">Utilisés pour pré-remplir une option ou une presta saisie à la main.</p></div>
+    <div class="card plein" id="acrCard"><b>Sociétés et acronymes</b><p class="small mute" style="margin:4px 0 10px">3 à 5 lettres, affichées dans le calendrier à la place du nom. Laisse vide pour garder le nom. « Regrouper » fusionne deux noms d'une même société.</p><div id="acrList"></div><p class="small" id="acrMsg"></p></div>
+    <div class="card plein"><b>Exporter</b><p class="small mute">Le fichier agenda (.ics) s'importe dans DigiCal ou Google Agenda. Le fichier tableur (.csv) s'ouvre dans Excel ou Sheets.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn2" id="exIcs">Agenda des prestas à venir (.ics)</button><button class="btn2" id="exCsv">Tous les contrats (.csv)</button></div><p class="small" id="exMsg"></p></div>
+    <div class="card" id="affCard"><b>Affichage</b><div class="persel light" id="sVue" style="margin-top:8px"><button type="button" data-vue="auto">Automatique</button><button type="button" data-vue="simple">Simplifié</button><button type="button" data-vue="complet">Complet</button></div><p class="small mute" style="margin:6px 0 0">« Automatique » : simplifié sur téléphone, complet sur ordinateur.</p><button class="btn2" id="installer" hidden style="width:100%;margin-top:10px">Installer l'appli sur cet appareil</button></div>
+    <div class="card" id="imCard"><b>Importer une sauvegarde</b><p class="small mute" style="margin:4px 0 10px">Le fichier .zip créé par « Sauvegarde complète », depuis l'appli Claude ou depuis ton autre appareil.</p><button class="btn" id="imGo" style="width:100%">Choisir le fichier .zip</button><p class="small mute" id="stInfo" style="margin:10px 0 0"></p></div>
+    <div class="card" id="bkCard"><b>Sauvegarde complète</b><p class="small mute" style="margin:4px 0 10px">Un seul fichier .zip avec toutes tes prestas, tes paiements, tes réglages, tes acronymes et tous tes documents. Garde-le en lieu sûr, ou importe-le sur ton autre appareil.</p><button class="btn" id="bkGo" style="width:100%">Tout exporter (.zip)</button><p class="small" id="bkMsg" role="status"></p></div>
+  </div>
+</div></section>
+</main>
+<div id="bubble" hidden></div>
+
+<nav id="nav">
+  <button data-v="accueil" aria-current="page"><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Mon intermittence</button>
+  <button data-v="agenda"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>Planning</button>
+  <button data-v="contrats"><svg viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/></svg>Documents</button>
+  <button data-v="prevision" class="plein"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Stats</button>
+  <button data-v="reglages"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"/></svg>Réglages</button>
+</nav>
+
+<div class="sheet" id="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
+<script src="vendor/jszip.min.js"></script>
+<script src="js/lecture.js"></script>
+<script src="js/local.js"></script>
+<script src="js/appli.js"></script>
+</body>
+</html>
