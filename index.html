@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob: data:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; connect-src 'self' blob: data: https://firestore.googleapis.com; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
 <title>Mon intermittence</title>
 <meta name="description" content="Suivi personnel des prestas, documents et heures d'un intermittent du spectacle. Fonctionne hors ligne, données sur l'appareil.">
 <meta name="robots" content="noindex">
@@ -19,7 +19,7 @@
 <div id="loadnote"></div><div id="offbar" hidden></div>
 
 <main>
-<section id="v-accueil"><div class="wrap" id="bienvenue" hidden><div class="card"><b>Bienvenue</b><p class="small" style="margin:4px 0 10px">Cette appli fonctionne sans connexion et garde tout sur cet appareil. Pour retrouver tes prestas et tes documents, importe la sauvegarde de ton appli actuelle.</p><button class="btn" id="imGo0" style="width:100%">Importer ma sauvegarde</button><p class="small mute" style="margin:10px 0 0">Tu peux aussi commencer de zéro : indique ta date anniversaire dans Réglages, puis ajoute une presta dans Planning.</p></div></div>
+<section id="v-accueil"><div class="wrap" id="bienvenue" hidden><div class="card"><b>Bienvenue</b><p class="small" style="margin:4px 0 10px">Cette appli fonctionne sans connexion et garde tout sur cet appareil. Pour retrouver tes prestas et tes documents, importe ta sauvegarde. Si la synchronisation est déjà activée sur ton autre appareil, scanne plutôt son QR code : tout arrivera tout seul.</p><button class="btn" id="imGo0" style="width:100%">Importer ma sauvegarde</button><p class="small mute" style="margin:10px 0 0">Tu peux aussi commencer de zéro : indique ta date anniversaire dans Réglages, puis ajoute une presta dans Planning.</p></div></div>
   <div class="hero"><div class="wrap">
     <div class="persel" id="perSel"></div>
     <div class="small" style="opacity:.85" id="perLabel">Heures validées sur ta période</div>
@@ -110,6 +110,7 @@
     <div class="card"><div class="f2"><div><label for="sHj">Heures par jour par défaut</label><input type="number" id="sHj" inputmode="numeric"></div><div><label for="sTj">Tarif par jour par défaut (€ brut)</label><input type="number" id="sTj" inputmode="decimal"></div></div><p class="small mute" style="margin:6px 0 0">Utilisés pour pré-remplir une option ou une presta saisie à la main.</p></div>
     <div class="card plein" id="acrCard"><b>Sociétés et acronymes</b><p class="small mute" style="margin:4px 0 10px">3 à 5 lettres, affichées dans le calendrier à la place du nom. Laisse vide pour garder le nom. « Regrouper » fusionne deux noms d'une même société.</p><div id="acrList"></div><p class="small" id="acrMsg"></p></div>
     <div class="card plein"><b>Exporter</b><p class="small mute">Le fichier agenda (.ics) s'importe dans DigiCal ou Google Agenda. Le fichier tableur (.csv) s'ouvre dans Excel ou Sheets.</p><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn2" id="exIcs">Agenda des prestas à venir (.ics)</button><button class="btn2" id="exCsv">Tous les contrats (.csv)</button></div><p class="small" id="exMsg"></p></div>
+    <div class="card" id="syCard"><b>Synchronisation</b><div id="syBody"></div></div>
     <div class="card" id="affCard"><b>Affichage</b><div class="persel light" id="sVue" style="margin-top:8px"><button type="button" data-vue="auto">Automatique</button><button type="button" data-vue="simple">Simplifié</button><button type="button" data-vue="complet">Complet</button></div><p class="small mute" style="margin:6px 0 0">« Automatique » : simplifié sur téléphone, complet sur ordinateur.</p><button class="btn2" id="installer" hidden style="width:100%;margin-top:10px">Installer l'appli sur cet appareil</button></div>
     <div class="card" id="imCard"><b>Importer une sauvegarde</b><p class="small mute" style="margin:4px 0 10px">Le fichier .zip créé par « Sauvegarde complète », depuis l'appli Claude ou depuis ton autre appareil.</p><button class="btn" id="imGo" style="width:100%">Choisir le fichier .zip</button><p class="small mute" id="stInfo" style="margin:10px 0 0"></p></div>
     <div class="card" id="bkCard"><b>Sauvegarde complète</b><p class="small mute" style="margin:4px 0 10px">Un seul fichier .zip avec toutes tes prestas, tes paiements, tes réglages, tes acronymes et tous tes documents. Garde-le en lieu sûr, ou importe-le sur ton autre appareil.</p><button class="btn" id="bkGo" style="width:100%">Tout exporter (.zip)</button><p class="small" id="bkMsg" role="status"></p></div>
@@ -128,8 +129,10 @@
 
 <div class="sheet" id="sheet" hidden><div class="panel" id="panel" role="dialog" aria-modal="true"></div></div>
 <script src="vendor/jszip.min.js"></script>
+<script src="vendor/qrcode.js"></script>
 <script src="js/lecture.js"></script>
 <script src="js/local.js"></script>
+<script src="js/sync.js"></script>
 <script src="js/appli.js"></script>
 </body>
 </html>

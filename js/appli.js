@@ -933,6 +933,44 @@ if('serviceWorker'in navigator){const avait=!!navigator.serviceWorker.controller
     propose();r.addEventListener('updatefound',()=>{const n=r.installing;n&&n.addEventListener('statechange',()=>{if(n.state==='installed')propose()})})}).catch(()=>{});
   navigator.serviceWorker.addEventListener('controllerchange',()=>{if(avait&&relance)location.reload()})}
 
+/* ---------- synchronisation ---------- */
+const REGLES=`rules_version = '2';
+service cloud.firestore {
+  match /databases/{base}/documents {
+    match /espaces/{espace}/{boite}/{message} {
+      allow read, write: if espace.matches('^[a-z2-7]{32}$')
+        && boite.matches('^(appareils|b_[a-z2-7]{16})$');
+    }
+  }
+}`;
+const quand=t=>{const d=new Date(t),h=pad(d.getHours())+':'+pad(d.getMinutes());return iso(d)===iso(new Date())?h:pad(d.getDate())+'/'+pad(d.getMonth()+1)+' à '+h};
+function dessinerSync(){const c=Sync.config,e=Sync.etat,b=$('syBody');if(b.contains(document.activeElement)&&document.activeElement.dataset.c)return;
+  if(!c){b.innerHTML=`<p class="small mute" style="margin:4px 0 10px">Tes changements passent d'un appareil à l'autre dès qu'ils ont Internet. Ils sont chiffrés avant l'envoi et effacés d'Internet dès que l'autre appareil les a reçus.</p><button class="btn" id="syOn" style="width:100%">Activer sur cet appareil</button><p class="small mute" style="margin:8px 0 0">Si c'est déjà activé sur ton autre appareil, affiche là-bas le QR code et scanne-le avec celui-ci. <button type="button" id="syColle" style="min-height:0;padding:0;background:none;text-decoration:underline;font-size:13px">Coller un lien</button></p>${e.txt?`<p class="small ${e.err?'warn':''}">${esc(e.txt)}</p>`:''}`;$('syOn').onclick=activerSync;$('syColle').onclick=collerLien;return}
+  b.innerHTML=`<p class="small ${e.err?'warn':''}" role="status" style="margin:4px 0 10px">${e.occupe?'<span class="spin"></span>':''}${esc(e.txt||'Activée.')}${c.derniere&&!e.occupe?' <span class="mute">Dernière synchro : '+quand(c.derniere)+'.</span>':''}</p>
+   <div class="docs"><div class="doc"><span class="dn">${esc(c.nom)}<small>cet appareil</small></span></div>${(c.autres||[]).map(a=>`<div class="doc"><span class="dn">${esc(a.nom)}<small>vu ${quand(a.vu)}</small></span><span></span><button type="button" class="del" data-sr="${esc(a.id)}">Retirer</button></div>`).join('')}</div>
+   <button class="btn" id="syQr" style="width:100%">Associer un appareil</button><div class="fbtn" style="margin-top:8px"><button class="btn2" id="syNow" style="flex:1"${e.occupe?' disabled':''}>Synchroniser</button><button class="btn2" id="syOff" style="flex:1">Désactiver ici</button></div>`;
+  $('syQr').onclick=montrerQr;$('syNow').onclick=()=>Sync.synchro();
+  const sur=(x,f)=>async()=>{if(!x.dataset.c){x.dataset.c=1;x.textContent='Sûr ?';return}x.disabled=true;try{await f()}catch(er){toast(er.message||'Impossible pour l\'instant.')}x.blur();dessinerSync()};
+  $('syOff').onclick=sur($('syOff'),()=>Sync.quitter());for(const x of b.querySelectorAll('[data-sr]'))x.onclick=sur(x,()=>Sync.retirer(x.dataset.sr))}
+function activerSync(){openSheet(`<h2>Activer la synchronisation</h2><p class="small">À faire une seule fois, sur un seul appareil. Il te faut un projet Firebase gratuit avec une base Firestore.</p>
+  <p class="small"><b>1.</b> Dans Firestore → « Règles », remplace tout par ce texte puis publie :</p><textarea id="syR" rows="6" readonly style="font:12px/1.4 monospace">${esc(REGLES)}</textarea><button type="button" class="btn2" id="syRc" style="width:100%;margin:6px 0 14px">Copier les règles</button>
+  <p class="small"><b>2.</b> Colle ici le bloc « firebaseConfig » :</p><textarea id="syC" rows="5" placeholder="const firebaseConfig = { apiKey: …" style="font:12px/1.4 monospace"></textarea>
+  <p class="small warn" id="syM" role="status"></p><div class="fbtn"><button class="btn2" id="syX">Annuler</button><button class="btn" id="syG">Tester et activer</button></div>`);
+  $('syX').onclick=()=>closeSheet();$('syRc').onclick=async()=>{try{await navigator.clipboard.writeText(REGLES)}catch(_){$('syR').select();document.execCommand('copy')}$('syRc').textContent='Règles copiées'};
+  $('syG').onclick=async()=>{$('syG').disabled=true;$('syM').innerHTML='<span class="spin"></span>Test de la connexion…';try{await Sync.creer($('syC').value);closeSheet();dessinerSync();montrerQr();Sync.synchro()}catch(e){$('syM').textContent=e.message||'Activation impossible.';$('syG').disabled=false}}}
+function montrerQr(){const l=Sync.lien();const q=qrcode(0,'M');q.addData(l);q.make();
+  openSheet(`<h2>Associer un appareil</h2><p class="small">Sur ton téléphone, ouvre l'appareil photo, vise ce code et touche le lien. L'appli s'ouvre et te demande de confirmer.</p><div style="background:#fff;border-radius:12px;padding:8px;max-width:320px;margin:0 auto">${q.createSvgTag({cellSize:4,margin:16,scalable:true})}</div>
+  <p class="small warn">Ce code donne accès à toutes tes données : ne le montre et ne l'envoie à personne.</p><div class="fbtn"><button class="btn2" id="syL">Copier le lien</button><button class="btn" id="syX">Terminé</button></div>`);
+  $('syX').onclick=()=>closeSheet();$('syL').onclick=async()=>{try{await navigator.clipboard.writeText(l);$('syL').textContent='Lien copié'}catch(_){$('syL').textContent='Copie impossible'}}}
+function collerLien(){openSheet(`<h2>Coller un lien</h2><p class="small">Le lien vient de « Associer un appareil », sur ton autre appareil.</p><textarea id="syT" rows="4"></textarea><p class="small warn" id="syM"></p><div class="fbtn"><button class="btn2" id="syX">Annuler</button><button class="btn" id="syG">Continuer</button></div>`);
+  $('syX').onclick=()=>closeSheet();$('syG').onclick=()=>{const o=Sync.lireLien($('syT').value);if(!o){$('syM').textContent='Ce lien est incomplet.';return}confirmerLien(o)}}
+function confirmerLien(o){const d=o!=='abime'&&Sync.config;
+  openSheet(o==='abime'?`<h2>Lien incomplet</h2><p>Affiche de nouveau le QR code sur ton autre appareil et rescanne-le.</p><div class="fbtn"><button class="btn" id="syX">Fermer</button></div>`
+  :d?`<h2>Déjà associé</h2><p>${d.espace===o.espace?'Cet appareil est déjà synchronisé avec l\'autre.':'Cet appareil est déjà associé ailleurs. Désactive d\'abord la synchro dans Réglages.'}</p><div class="fbtn"><button class="btn" id="syX">Fermer</button></div>`
+  :`<h2>Associer cet appareil ?</h2><p>Ses prestas et ses documents seront mis en commun avec l'autre appareil, dans les deux sens. N'accepte que si c'est <b>toi</b> qui viens d'afficher ce code sur ton propre appareil.</p><p class="small warn" id="syM" role="status"></p><div class="fbtn"><button class="btn2" id="syX">Annuler</button><button class="btn" id="syG">Associer</button></div>`);
+  $('syX').onclick=()=>closeSheet();if($('syG'))$('syG').onclick=async()=>{$('syG').disabled=true;$('syM').innerHTML='<span class="spin"></span>Connexion…';try{await Sync.rejoindre(o);Local.garantir();closeSheet();go('reglages');$('syCard').scrollIntoView({block:'center'});Sync.synchro()}catch(e){$('syM').textContent=e.message||'Association impossible.';$('syG').disabled=false}}}
+const vueSync=()=>{dessinerSync();const l=Sync.prendreLien();if(l)setTimeout(()=>confirmerLien(l),400)};Sync.surVue(vueSync);vueSync();
+
 /* ---------- start ---------- */
 renderAll();
 const timer=0;

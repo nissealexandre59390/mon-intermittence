@@ -1,14 +1,15 @@
-/* Stockage local : tout est dans IndexedDB, sur cet appareil. Rien ne part en ligne.
-   fiches   : { chemin, data, maj, suppr }   (les suppressions sont gardées comme repères pour la future synchro)
+/* Stockage local : tout est dans IndexedDB, sur cet appareil.
+   La synchro (js/sync.js) est facultative et n'envoie que des données chiffrées.
+   fiches   : { chemin, data, maj, suppr }   (les suppressions sont gardées comme repères pour la synchro)
    fichiers : { id, blob, name, type, size, maj }                                                             */
 (function(){
 'use strict';
-const NOM='mon-intermittence',VER=1;let _db=null;const cache=new Map(),ecoute=new Set();
+const NOM='mon-intermittence',VER=2;let _db=null;const cache=new Map(),ecoute=new Set();
 const canal='BroadcastChannel'in self?new BroadcastChannel('mon-intermittence'):null;
 const req=r=>new Promise((ok,ko)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>ko(r.error)});
 const fini=t=>new Promise((ok,ko)=>{t.oncomplete=()=>ok();t.onerror=()=>ko(t.error);t.onabort=()=>ko(t.error||new Error('annulé'))});
 function ouvrir(){if(_db)return _db;_db=new Promise((ok,ko)=>{const r=indexedDB.open(NOM,VER);
-  r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('fiches'))d.createObjectStore('fiches',{keyPath:'chemin'});if(!d.objectStoreNames.contains('fichiers'))d.createObjectStore('fichiers',{keyPath:'id'})};
+  r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('fiches'))d.createObjectStore('fiches',{keyPath:'chemin'});if(!d.objectStoreNames.contains('fichiers'))d.createObjectStore('fichiers',{keyPath:'id'});if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta')};
   r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>ko(r.error)});return _db}
 async function charger(){const d=await ouvrir();const L=await req(d.transaction('fiches').objectStore('fiches').getAll());cache.clear();for(const f of L)cache.set(f.chemin,f)}
 let pret=null;const init=()=>pret||(pret=charger());
@@ -66,7 +67,7 @@ async function importer({zip,j},{remplacer=false,suivi=()=>{}}={}){await init();
     if(data.aem&&Array.isArray(data.docs)){const k=x=>x.kind||Lecture.typeDe(x.name,''),inc=data.docs.filter(x=>!k(x));if(inc.length===1&&!data.docs.some(x=>k(x)==='aem'))inc[0].kind='aem'}
     const chemin='missions/'+id,ici=cache.get(chemin);ids.add(chemin);
     if(!remplacer&&ici&&(ici.suppr?ici.maj:(ici.data.maj||''))>(data.maj||'')){R.gardees++;continue}
-    recs.push({chemin,data,maj:data.maj||j.exporteLe||maintenant(),suppr:false});R.fiches++}
+    recs.push({chemin,data,maj:remplacer?maintenant():data.maj||j.exporteLe||maintenant(),suppr:false});R.fiches++}
   if(remplacer)for(const r of cache.values())if(r.chemin.startsWith('missions/')&&!r.suppr&&!ids.has(r.chemin))recs.push({chemin:r.chemin,data:null,maj:maintenant(),suppr:true});
   const conf=(nom,cle,val)=>{const c='config/'+nom,ici=cache.get(c),v=val||{};recs.push({chemin:c,data:{[cle]:remplacer||!ici||ici.suppr?v:Object.assign({},v,ici.data[cle]||{})},maj:maintenant(),suppr:false})};
   conf('acronymes','map',j.acronymes);conf('alias','map',j.alias);conf('rappels','ignore',j.rappelsIgnores);
@@ -75,8 +76,23 @@ async function importer({zip,j},{remplacer=false,suivi=()=>{}}={}){await init();
   if(remplacer){const garde=new Set(L.map(o=>o.id));for(const id of await idsFichiers())if(!garde.has(id))await fichiers.delete(id)}
   return R}
 
+/* ---- accès utilisés par la synchro ---- */
+async function meta(cle,val){const d=await ouvrir();if(val===undefined)return req(d.transaction('meta').objectStore('meta').get(cle));const t=d.transaction('meta','readwrite');val===null?t.objectStore('meta').delete(cle):t.objectStore('meta').put(val,cle);await fini(t)}
+const toutes=async()=>{await init();return[...cache.values()]};
+/* la version la plus récente gagne ; à date égale, un départage identique sur tous les appareils */
+async function fusionner(recs){await init();const ok=[],vieux=new Set();
+  for(const r of recs){if(!r||!/^(missions|config)\/[\w-]{1,80}$/.test(r.chemin)||typeof r.maj!=='string')continue;
+    if(!r.suppr){if(!r.data||typeof r.data!=='object')continue;if(r.chemin.startsWith('missions/')&&(!STATUTS.includes(r.data.statut)||!DATE.test(r.data.debut)||(r.data.fin&&!DATE.test(r.data.fin))))continue}
+    const i=cache.get(r.chemin);if(i&&(i.maj>r.maj||(i.maj===r.maj&&JSON.stringify([i.suppr,i.data])>=JSON.stringify([!!r.suppr,r.data]))))continue;
+    if(i&&i.data)for(const d of i.data.docs||[])vieux.add(d.id);
+    ok.push({chemin:r.chemin,data:r.suppr?null:r.data,maj:r.maj,suppr:!!r.suppr})}
+  if(ok.length)await ecrire(ok);for(const id of vieux)await fichiers.delete(id);return ok.length}
+async function lireFichier(id){const d=await ouvrir();return req(d.transaction('fichiers').objectStore('fichiers').get(id))}
+async function poserFichier(o){const type=TYPES.test(o.type)?o.type:'application/octet-stream',d=await ouvrir(),t=d.transaction('fichiers','readwrite');t.objectStore('fichiers').put({id:o.id,blob:new Blob([o.octets],{type}),name:o.name,type,size:o.octets.byteLength,maj:maintenant()});await fini(t)}
+const surChangement=f=>ecoute.add(f);
+
 async function espace(){let e={};try{e=await navigator.storage.estimate()}catch(_){}let p=false;try{p=await navigator.storage.persisted()}catch(_){}return{utilise:e.usage||0,garanti:p,fichiers:(await idsFichiers()).size}}
 const garantir=async()=>{try{return await navigator.storage.persist()}catch(_){return false}};
-self.Local={blob,idsFichiers,lireSauvegarde,importer,espace,garantir,init};
+self.Local={meta,toutes,fusionner,lireFichier,poserFichier,surChangement,blob,idsFichiers,lireSauvegarde,importer,espace,garantir,init};
 self.claude={use:async n=>{if(n==='db'){try{await init()}catch(_){return null}return db}return n==='assets'?fichiers:n==='downloads'?telecharger:n==='sample'?{local:true}:null}};
 })();

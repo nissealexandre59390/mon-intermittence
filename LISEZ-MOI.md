@@ -17,7 +17,15 @@ Ouvre l'appli une première fois avec du réseau. Ensuite elle s'ouvre sans.
 ## Reprendre ses données
 1. Dans l'appli Claude : Réglages → « Sauvegarde complète » → « Tout exporter (.zip) ».
 2. Dans l'appli autonome : « Importer ma sauvegarde ».
-3. Pour le téléphone, copie le même .zip dessus et importe-le aussi.
+3. Pour le téléphone, utilise la synchronisation (ci-dessous), ou importe le même .zip.
+
+## Synchroniser PC et téléphone
+1. Sur https://console.firebase.google.com, crée un projet (formule gratuite Spark), puis une base **Firestore** (édition Standard, mode production, région en Europe).
+2. Paramètres du projet → « Vos applications » → `</>` → copie le bloc `firebaseConfig`.
+3. Dans l'appli, sur le PC : Réglages → Synchronisation → « Activer ». L'écran donne les règles à publier dans Firestore et la case où coller le bloc.
+4. Scanne le QR code avec le téléphone.
+
+Les données sont chiffrées sur l'appareil avant l'envoi et effacées de Firestore dès que l'autre appareil les a reçues. Le QR code contient la clé : ne le partage pas. L'appli se synchronise quand elle est ouverte, pas quand elle est fermée.
 
 « Fusionner » garde la version la plus récente de chaque fiche ; on peut donc réimporter sans créer de doublons.
 
@@ -26,11 +34,12 @@ Remplace les fichiers du dépôt par les nouveaux. Au lancement suivant, l'appli
 
 ## Bon à savoir
 - Effacer « les données de navigation » pour ce site efface aussi les prestas : garde une sauvegarde.
-- Tant que la synchro n'est pas ajoutée, chaque appareil a ses propres données.
+- Une personne à qui tu prêtes le lien a sa propre appli, vide et séparée de la tienne.
 
 ## Fichiers
 - `js/lecture.js` : lecture locale des PDF (cases Unédic, AEM en texte, relevés France Travail)
 - `js/local.js` : stockage sur l'appareil et import
+- `js/sync.js` : synchro chiffrée, facultative
 - `js/appli.js` : l'appli
 - `sw.js` : fonctionnement hors ligne
-- `vendor/` : pdf.js (Apache 2.0) et JSZip (MIT)
+- `vendor/` : pdf.js (Apache 2.0) , JSZip (MIT) et qrcode-generator (MIT)
