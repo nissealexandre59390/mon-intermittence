@@ -74,7 +74,7 @@ async function importer({zip,j},{remplacer=false,suivi=()=>{}}={}){await init();
   conf('acronymes','map',j.acronymes);conf('alias','map',j.alias);conf('rappels','ignore',j.rappelsIgnores);
   if(remplacer)for(const r of cache.values())if(r.chemin.startsWith('corbeille/')&&!r.suppr)recs.push({chemin:r.chemin,data:null,maj:maintenant(),suppr:true});
   for(const c of j.corbeille||[]){const id=String(c&&c.id||'');if(!/^[\w-]{1,80}$/.test(id)||!c.m||!DATE.test(c.m.debut||''))continue;const chemin='corbeille/'+id,ici=cache.get(chemin);if(!remplacer&&ici)continue;const data=copie(c);delete data.id;recs.push({chemin,data,maj:maintenant(),suppr:false})}
-  if(j.modeles&&j.modeles.m){const c='config/modeles',ici=cache.get(c),v=ici&&!ici.suppr&&!remplacer?ici.data:{};recs.push({chemin:c,data:{m:Object.assign({},j.modeles.m,v.m||{}),man:Object.assign({},j.modeles.man||{},v.man||{})},maj:maintenant(),suppr:false})}
+  if(j.modeles&&j.modeles.m){const c='config/modeles',ici=cache.get(c),v=ici&&!ici.suppr&&!remplacer?ici.data:{};recs.push({chemin:c,data:{m:Object.assign({},j.modeles.m,v.m||{}),man:Object.assign({},j.modeles.man||{},v.man||{}),f:Object.assign({},j.modeles.f||{},v.f||{}),dec:Object.assign({},j.modeles.dec||{},v.dec||{})},maj:maintenant(),suppr:false})}
   const s=cache.get('config/settings');if(j.reglages&&(remplacer||!s||s.suppr||!s.data.anniv))recs.push({chemin:'config/settings',data:copie(j.reglages),maj:maintenant(),suppr:false});
   await ecrire(recs);
   if(remplacer){const garde=new Set(L.map(o=>o.id));for(const id of await idsFichiers())if(!garde.has(id))await fichiers.delete(id)}

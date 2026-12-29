@@ -666,7 +666,7 @@ async function previewInto(el,d,pn){if(!el)return;if(!d){el.innerHTML='<span cla
     const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;const u=c.toDataURL('image/jpeg',.85);PVC.set(ck,u);put(u)}
   catch(_){if(el.dataset.id===ck)el.innerHTML='<span class="small mute">Aperçu indisponible : utilise « Voir ».</span>'}}
 function review(G,up,retour){let i=0;const used=new Set();
-  const finish=async(msg)=>{for(const id of up)if(!used.has(id))assets.delete(id).catch(()=>{});closeSheet(true);toast(msg);analyserFond();if(retour)setTimeout(retour,150)};
+  const finish=async(msg)=>{for(const id of up)if(!used.has(id))assets.delete(id).catch(()=>{});closeSheet(true);toast(msg);for(const g of G)g.items.forEach((e,k)=>{if(g.on[k]&&g.types[k]==='bp'&&e.doc&&used.has(e.doc.id))AVAL.add(e.doc.id)});setTimeout(analyserFond,400);if(retour)setTimeout(retour,150)};
   let saved=0,skipped=0;
   const show=()=>{if(i>=G.length)return finish(`${saved} carte(s) enregistrée(s)${skipped?', '+skipped+' ignorée(s)':''}.`);
     const g=G[i],v=g.v,isFT=g.kind==='ft';
@@ -1001,25 +1001,33 @@ $('barsC').addEventListener('click',e=>{const u=e.target.closest('[data-gu]'),q=
 $('grFt').onchange=()=>{gr.ft=$('grFt').checked;try{localStorage.setItem('mi-graph',JSON.stringify(gr))}catch(_){}renderBars(period())};
 
 /* ---------- lecture en arrière-plan des AEM et bulletins déjà rangés ---------- */
-const LV=3;let LECT={},MOD={m:{},man:{}},COR=[],SAV=null,anaEnCours=false,anaReste=0;
-const mig=()=>{MOD.m=MOD.m||{};MOD.man=MOD.man||{}};
+const LV=4;let LECT={},MOD={m:{},man:{}},COR=[],SAV=null,anaEnCours=false,anaReste=0;const AVAL=new Set();
+const mig=()=>{MOD.m=MOD.m||{};MOD.man=MOD.man||{};MOD.f=MOD.f||{};MOD.dec=MOD.dec||{}};
+/* MOD.f : présentations validées, par société ; MOD.dec : découpage corrigé à la main, par document.
+   Un modèle de bulletin ne sert que pour sa société ; ceux de l'ancienne version (sans v:2) sont ignorés. */
+const modBp=emp=>Object.values(MOD.m).find(m=>m.type==='bp'&&m.v===2&&empSame(m.emp,emp));
+const cleF=(emp,sig)=>norm(emp)+'|'+sig;
 const kindOf=d=>{const k=docKind(d);return k==='autre'&&LECT[d.id]&&LECT[d.id].t?LECT[d.id].t:k};
 const modelesPour=(type,emp,texte)=>{const t=norm(texte);return Object.values(MOD.m).filter(m=>m.type===type&&((emp&&empSame(m.emp,emp))||(m.txt&&norm(m.txt).length>=3&&t.includes(norm(m.txt)))))};
-const modSig=emp=>Object.values(MOD.m).filter(m=>m.type==='bp'&&empSame(m.emp,emp)).map(m=>m.id).join();
+const modSig=emp=>{const m=modBp(emp),n=norm(emp);return(m?m.id:'')+Object.keys(MOD.f).filter(k=>k.startsWith(n+'|')&&MOD.f[k].une).sort().join()};
 async function pagesDe(blob){const doc=await ouvrirPdf(blob),P=[];try{for(let i=1;i<=Math.min(doc.numPages,40);i++){const pg=await doc.getPage(i),v=pg.getViewport({scale:1});P.push(Lecture.mots((await pg.getTextContent()).items,v.width,v.height));pg.cleanup()}}finally{doc.destroy()}return P}
 async function lireDoc(d,emp){const k=docKind(d);if(!/pdf/.test(d.type)&&!/\.pdf$/i.test(d.name||''))return{v:LV,t:k==='autre'?'':k,d:[],vide:true};
   const B=await Local.blob(d.id);if(!B)return null;
   if(k==='aem'||k==='autre'){const doc=await ouvrirPdf(B);let r;try{r=await Lecture.lirePdf(doc,d.name)}finally{doc.destroy()}if(r.type!=='bp'||k==='aem')return{v:LV,t:r.type||'',d:r.type==='aem'?r.docs.map(e=>({debut:e.debut,fin:e.fin,h:e.heures,j:e.jours,b:e.brut,emp:e.employeur,num:e.numero,p:e.page})):[],vide:r.vide}}
-  const P=await pagesDe(B),D=[],txt=P.map(T=>T.map(t=>t.s).join(' ')).join(' ');
-  for(let i=0;i<P.length;i++){let b=Controle.bulletin(P[i]);for(const m of modelesPour('bp',emp,txt)){const x=Controle.parModele(P[i],m);if(x&&(x.debut||(b&&b.debut))){b=Object.assign(x,x.debut?{}:{debut:b.debut,fin:b.fin,mois:b.mois});b.mod=m.id;break}}if(b)D.push({debut:b.debut,fin:b.fin,mois:b.mois?1:0,b:b.brut,p:i+1,mod:b.mod||''})}
-  return{v:LV,mv:modSig(emp),t:'bp',d:D,vide:txt.replace(/\s/g,'').length<40}}
+  return lireBp(await pagesDe(B),emp,d.id)}
+function lireBp(P,emp,id){const txt=P.map(T=>T.map(t=>t.s).join(' ')).join(' '),m=modBp(emp),dec=MOD.dec[id];let F=[],mod='';
+  const essai=o=>{let f=Controle.lireFiches(P,o);if(!dec&&f.length>1&&f[0].debut&&MOD.f[cleF(emp,f[0].sig)]&&MOD.f[cleF(emp,f[0].sig)].une)f=Controle.lireFiches(P,Object.assign({une:1},o));return f},base=dec==='une'?{une:1}:dec==='sep'?{sep:1}:{};
+  /* lecture normale d'abord ; le modèle appris sert si elle échoue, ou si l'utilisateur l'a jugée fausse */
+  if(!m||!m.prio)F=essai(base);if(m&&(m.prio||!F.length||F.some(f=>!f.debut))){const G=essai(Object.assign({libelle:m.lib,rang:m.rang||0,libPer:m.per},base));if(G.length&&(m.prio||!F.length||G.every(f=>f.debut))){F=G;mod=m.id}}
+  return{v:LV,mv:modSig(emp),t:'bp',n:P.length,d:F.map(f=>({debut:f.debut,fin:f.fin,mois:f.mois?1:0,b:f.brut,p:f.page,pp:f.pages,sig:f.sig,z:f.zone,dt:f.doute?1:0,lab:f.lab})),vide:txt.replace(/\s/g,'').length<40}}
 async function analyserFond(){if(anaEnCours||!loaded)return;anaEnCours=true;let n=0;
-  try{for(;;){const Q=[],vu=new Set();for(const m of M){if(NW(m))continue;for(const d of m.docs||[]){if(vu.has(d.id))continue;vu.add(d.id);const k=docKind(d);if((k==='aem'||k==='bp'||k==='autre')&&!(LECT[d.id]&&LECT[d.id].v===LV&&(LECT[d.id].t!=='bp'||LECT[d.id].vide||(LECT[d.id].mv||'')===modSig(m.employeur))))Q.push([d,m.employeur])}}
+  try{for(;;){const Q=[],vu=new Set();for(const m of M){if(NW(m))continue;for(const d of m.docs||[]){if(vu.has(d.id))continue;vu.add(d.id);const k=docKind(d);if((k==='aem'||k==='bp'||k==='autre')&&!(LECT[d.id]&&(LECT[d.id].v===LV||(LECT[d.id].v===3&&k==='aem'))&&(LECT[d.id].t!=='bp'||LECT[d.id].vide||(LECT[d.id].mv||'')===modSig(m.employeur))))Q.push([d,m.employeur])}}
       anaReste=Q.length;if(!Q.length)break;const[d,emp]=Q[0];let r=null;try{r=await lireDoc(d,emp)}catch(_){r={v:LV,t:'',d:[],vide:false}}
       if(!r)r={v:LV,t:'',d:[],absent:true};else if(r.vide&&r.t==='bp')r.mv=modSig(emp);LECT[d.id]=r;n++;if(n%15===0){await Local.meta('lectures',LECT);CALC=null;if($('sheet').hidden&&view!=='reglages')renderAll()}
       await new Promise(x=>setTimeout(x,document.hidden?200:25))}}
   finally{anaEnCours=false;anaReste=0}
-  if(n){await Local.meta('lectures',LECT);CALC=null;if($('sheet').hidden)renderAll()}}
+  if(n){await Local.meta('lectures',LECT);CALC=null;if($('sheet').hidden)renderAll()}
+  if(AVAL.size&&$('sheet').hidden){const q=aValider([...AVAL],true);AVAL.clear();if(q.length)validerSuite(q,()=>closeSheet())}}
 
 /* ---------- AEM, bulletins, contrôle ---------- */
 function calc3(){if(CALC)return CALC;const A=[],cle=new Map(),B=[],sig=new Map(),nonLus=[];
@@ -1031,10 +1039,13 @@ function calc3(){if(CALC)return CALC;const A=[],cle=new Map(),B=[],sig=new Map()
     for(const d of docs){if(kindOf(d)!=='bp')continue;const L=MOD.man[d.id]?{d:MOD.man[d.id]}:LECT[d.id];if(!L)continue;const T=L.d.filter(x=>x.b&&x.debut);
       if(!T.length){if(!nonLus.some(x=>x.d.id===d.id))nonLus.push({d,m,vide:L.vide});continue}
       const s=emp+'|'+(d.size||'')+'|'+JSON.stringify(T.map(x=>[x.debut,x.fin,x.b])),y=sig.get(s);if(y){y.forEach(b=>b.ms.includes(m)||b.ms.push(m));continue}
-      const N=T.map(x=>({emp,debut:x.debut,fin:x.fin||x.debut,brut:x.b,mois:x.mois,p:x.p||1,d,ms:[m],mod:x.mod&&MOD.m[x.mod]&&!MOD.m[x.mod].ok?x.mod:''}));sig.set(s,N);B.push(...N)}}
+      const N=T.map(x=>({emp,debut:x.debut,fin:x.fin||x.debut,brut:x.b,mois:x.mois,p:x.p||1,pp:x.pp||[x.p||1],sig:x.sig||'',dt:x.dt,man:!!MOD.man[d.id],d,ms:[m]}));sig.set(s,N);B.push(...N)}}
   const G=Controle.comparer(B,A.map(a=>Object.assign(a,{brut:a.b}))).filter(g=>g.B.length),et=new Map();
   for(const g of G){g.k='ctl:'+norm(g.emp)+':'+g.debut+':'+g.fin+':'+g.sb+':'+g.sa;g.vu=!!IGN[g.k];const e=g.etat==='ok'||g.vu?'ok':g.etat==='sansAem'?'':'ecart';if(e)for(const x of[...g.B,...g.A])for(const m of x.ms)if(et.get(m.id)!=='ecart'&&ovl(m.debut,m.fin||m.debut,g.debut,g.fin))et.set(m.id,e)}
-  return CALC={A,B,G,nonLus,et}}
+  const vus=new Map();for(const g of G)if(g.etat==='ok'&&g.B.length===g.B.filter(b=>!b.dt).length)for(const b of g.B)if(b.sig&&!b.man){const k=cleF(b.emp,b.sig);if(!vus.has(k))vus.set(k,new Set());vus.get(k).add(b.d.id)}
+  /* une présentation est connue si tu l'as validée, ou si un bulletin pareil est tombé juste avec son AEM */
+  const connu=(b,strict)=>{if(b.man)return true;const k=cleF(b.emp,b.sig);if(MOD.f[k]&&MOD.f[k].ok&&!b.dt)return true;if(MOD.dec[b.d.id]&&MOD.f[k]&&MOD.f[k].ok)return true;const S=vus.get(k);return!b.dt&&!!S&&(strict?[...S].some(x=>x!==b.d.id):S.size>0)};
+  return CALC={A,B,G,nonLus,et,connu,neufs:B.filter(b=>!connu(b))}}
 
 /* ---------- documents manquants : réclamés seulement une fois le mois terminé ---------- */
 const moisJ=m=>[...new Set(workDays(m).map(d=>d.slice(0,7)))];
@@ -1059,7 +1070,7 @@ function ajouterDirect(m,kind,retour){const i=document.createElement('input');i.
     try{if(kind!=='aem'){let r=Object.assign({},m0(),{docs:[...(m0().docs||[])]}),n=0,deja=0;const neufs=[];for(const f of F){if(r.docs.some(d=>d.name===f.name&&+d.size===f.size)){deja++;continue}const d=await uploadDoc(f);d.kind=kind;r.docs.push(d);neufs.push(d);n++}
         if(n&&!(await saveM(r)))throw 0;let t=n?`${DT[kind]} ajouté à ${r.employeur} (${dd(r.debut)}).`:'Ce fichier est déjà joint à cette presta.';
         if(kind==='bp')for(const d of neufs){const l=await lireDoc(d,r.employeur).catch(()=>null);if(l){LECT[d.id]=l;await Local.meta('lectures',LECT);CALC=null;const e=l.d.find(x=>x.b&&x.debut);if(!e)t+=' Le brut n\'a pas pu être lu.';else if(!l.d.some(x=>ovl(x.debut,x.fin,r.debut,r.fin||r.debut)))t+=` Attention : ce bulletin concerne le ${dd(e.debut)}, pas cette presta.`;else{await new Promise(x=>setTimeout(x,60));const g=calc3().G.find(g=>g.B.some(b=>b.d.id===d.id));if(g)t+=g.etat==='ok'?` Brut conforme à l'AEM : ${eur2(g.sb)}.`:g.etat==='sansAem'?` Brut lu : ${eur2(g.sb)}.`:` Attention : ${eur2(g.sb)} sur le bulletin, ${eur2(g.sa)} sur l'AEM.`}}}
-        toast(t);retour?retour():closeSheet(true);return}
+        toast(t);const q=kind==='bp'?aValider(neufs.map(d=>d.id),true):[];const fin=()=>{retour?retour():closeSheet(true)};if(q.length)validerSuite(q,fin);else fin();return}
       const P=[],reste=[];let non=[];for(const f of F){const doc=await uploadDoc(f);up.push(doc.id);const R=await lireAem(f,m.employeur);if(!R.docs.length){non.push({type:'aem',doc,src:f.name,nonLu:true,lisible:!R.vide,debut:m.debut,fin:m.fin||m.debut});continue}
         for(const a of R.docs){Object.assign(a,{doc,src:f.name});(ovl(a.debut,a.fin,m.debut,m.fin||m.debut)&&(!a.employeur||empSame(matchEmp(a.employeur),m.employeur))?P:reste).push(a)}}
       let alerte='';if(!P.length&&!non.length&&reste.length){P.push(reste.shift());const a=P[0];alerte=!empSame(matchEmp(a.employeur),m.employeur)?`Cette AEM est au nom de ${a.employeur}, pas de ${m.employeur}`:`Cette AEM va du ${dd(a.debut)} au ${dd(a.fin)}, en dehors de cette presta`}
@@ -1072,38 +1083,63 @@ async function lireAem(f,emp){const r=await lire(f);if(r.docs.length&&r.type==='
   const D=[],P=await pagesDe(f);for(const mo of modelesPour('aem',emp||'',r.texte)){P.forEach((T,i)=>{const e=Controle.parModele(T,mo);if(e){e.page=i+1;e.employeur=e.employeur||emp||'';D.push(e)}});if(D.length)break}return{docs:D,vide:false,texte:r.texte}}
 
 function renderBlocs(){const Q=manquants(),b=$('mqB');b.hidden=!Q.R.length;if(Q.R.length){const n=new Set(Q.R.map(x=>x.m.id)).size;b.innerHTML=`<b>${Q.R.length} document${Q.R.length>1?'s':''} manquant${Q.R.length>1?'s':''}</b><span>${n} presta${n>1?'s':''} · touche pour voir et ajouter ›</span>`}
-  const C=calc3(),ec=C.G.filter(g=>!g.vu&&(g.etat==='plus'||g.etat==='moins')).length,ok=C.G.filter(g=>g.etat==='ok'||g.vu).length,nl=C.nonLus.length;$('ctB').hidden=!C.G.length&&!nl&&!anaEnCours;
-  $('ctB').classList.toggle('al',ec>0);$('ctB').innerHTML=`<b>Contrôle des salaires</b><span>${anaEnCours&&anaReste?`Lecture des documents : encore ${anaReste}…`:`${ok} conforme${ok>1?'s':''}${ec?` · ${ec} écart${ec>1?'s':''}`:''}${nl?` · ${nl} non lu${nl>1?'s':''}`:''} ›`}</span>`;
+  const C=calc3(),ec=C.G.filter(g=>!g.vu&&(g.etat==='plus'||g.etat==='moins')&&g.B.every(b=>C.connu(b))).length,ok=C.G.filter(g=>g.etat==='ok'||g.vu).length,nl=C.nonLus.length,nv=new Set(C.neufs.map(b=>b.d.id)).size;$('ctB').hidden=!C.G.length&&!nl&&!anaEnCours;
+  $('ctB').classList.toggle('al',ec>0||nv>0);$('ctB').innerHTML=`<b>Contrôle des salaires</b><span>${anaEnCours&&anaReste?`Lecture des documents : encore ${anaReste}…`:`${ok} conforme${ok>1?'s':''}${ec?` · ${ec} écart${ec>1?'s':''}`:''}${nv?` · ${nv} à valider`:''}${nl?` · ${nl} non lu${nl>1?'s':''}`:''} ›`}</span>`;
   $('coB').hidden=!COR.length;$('coB').textContent=`Corbeille (${COR.length})`}
 $('mqB').onclick=openManquants;$('ctB').onclick=()=>openControle();$('coB').onclick=openCorbeille;
 
 /* ---------- contrôle bulletin / AEM ---------- */
 const perTxt=g=>g.debut===g.fin?dd(g.debut)+'/'+g.debut.slice(0,4):dd(g.debut)+' → '+dd(g.fin)+'/'+g.fin.slice(0,4);
 let ctTous=false;
-function openControle(){const C=calc3(),E=C.G.filter(g=>!g.vu&&(g.etat==='plus'||g.etat==='moins')),SA=C.G.filter(g=>g.etat==='sansAem'&&!g.vu),AP=C.G.filter(g=>g.B.some(b=>b.mod)),OK=C.G.filter(g=>g.etat==='ok'||g.vu),tri=(a,b)=>b.debut.localeCompare(a.debut);
+function openControle(){const C=calc3(),E=C.G.filter(g=>!g.vu&&(g.etat==='plus'||g.etat==='moins')&&g.B.every(b=>C.connu(b))),NV=[...new Map(C.neufs.map(b=>[b.d.id,b])).values()],SA=C.G.filter(g=>g.etat==='sansAem'&&!g.vu),OK=C.G.filter(g=>g.etat==='ok'||g.vu),tri=(a,b)=>b.debut.localeCompare(a.debut);
   const lig=(g,i)=>`<button type="button" class="dr" data-cg="${C.G.indexOf(g)}"><span class="dw"><b>${esc(g.emp)}</b><small>${perTxt(g)}</small></span><span style="text-align:right"><b class="${g.etat==='ok'?'evp':g.vu?'':'evm'}">${g.etat==='ok'?'✓ '+eur2(g.sb):g.etat==='sansAem'?'pas d\'AEM':(g.ecart>0?'+':'−')+eur2(Math.abs(g.ecart))}</b><br><small class="mute">${g.etat==='ok'?'':'bulletin '+eur2(g.sb)}</small></span></button>`;
   openSheet(`<h2>Contrôle des salaires</h2><p class="small mute">Le brut de chaque bulletin est comparé au total des AEM du même employeur sur la même période. L'appli ne change jamais tes montants.${anaEnCours?` <b>Lecture en cours, encore ${anaReste} documents.</b>`:''}</p>
    ${E.length?`<h3 class="dy">À vérifier</h3>${E.sort(tri).map(lig).join('')}`:'<p><b>Aucun écart.</b></p>'}
-   ${AP.length?`<h3 class="dy">Lus avec un modèle appris, à confirmer</h3>${AP.map(lig).join('')}`:''}
+   ${NV.length?`<h3 class="dy">Présentation nouvelle, à valider</h3>${NV.map((b,i)=>`<div class="ti"><span>${esc(b.emp)} · ${b.debut?perTxt(b):''}<br><small class="mute">${eur2(b.brut)} · ${esc(b.d.name)}</small></span><span></span><button type="button" class="btn" data-nv="${i}">Vérifier</button></div>`).join('')}`:''}
    ${C.nonLus.length?`<h3 class="dy">Bulletins non lus</h3>${C.nonLus.map((x,i)=>`<div class="ti"><span>${esc(x.m.employeur)} · ${dd(x.m.debut)}/${x.m.debut.slice(0,4)}<br><small class="mute">${x.vide?'scan ou photo : ':''}${esc(x.d.name)}</small></span><span></span><button type="button" class="btn2" data-nl="${i}">${x.vide?'Saisir le brut':'Montrer où lire'}</button></div>`).join('')}`:''}
    ${SA.length?`<h3 class="dy">Bulletin sans AEM sur la période</h3>${SA.sort(tri).map(lig).join('')}`:''}
    ${OK.length?`<button type="button" class="btn2" id="ctT" style="width:100%;margin-top:14px">${ctTous?'Masquer':'Voir'} les conformes (${OK.length})</button>${ctTous?OK.sort(tri).map(lig).join(''):''}`:''}<div class="fbtn"><button class="btn2" id="ctX">Fermer</button></div>`);
   $('ctX').onclick=()=>closeSheet();if($('ctT'))$('ctT').onclick=()=>{ctTous=!ctTous;openControle()};
   $('panel').querySelectorAll('[data-cg]').forEach(b=>b.onclick=()=>detailControle(C.G[+b.dataset.cg]));
+  $('panel').querySelectorAll('[data-nv]').forEach(b=>b.onclick=()=>{const x=NV[+b.dataset.nv];validerBulletin(x.d,x.ms[0],openControle)});
   $('panel').querySelectorAll('[data-nl]').forEach(b=>b.onclick=()=>{const x=C.nonLus[+b.dataset.nl];x.vide?saisirBrut(x.d,x.m,{},openControle):openApprendre(x.d,'bp',x.m,openControle)})}
 function detailControle(g){const dA=g.A.filter(a=>a.doc);const aDoc=a=>{for(const m of a.ms){const d=(m.docs||[]).find(d=>d.id===a.doc);if(d)return d}return null};
   const txt=g.etat==='ok'?'Les montants correspondent.':g.etat==='sansAem'?'Aucune AEM trouvée pour cet employeur sur cette période.':g.etat==='plus'?`Le bulletin dépasse les AEM de ${eur2(g.ecart)}. Il manque peut-être une AEM.`:`Les AEM dépassent le bulletin de ${eur2(-g.ecart)}. Il manque peut-être un bulletin.`;
-  openSheet(`<h2>${esc(g.emp)}</h2><p class="small mute">${perTxt(g)}</p><p class="${g.etat==='ok'?'':'rvwarn'}">${txt}</p><div class="f2 ctd"><div><b>Bulletin${g.B.length>1?'s':''} : ${eur2(g.sb)}</b>${g.B.map((b,i)=>`<button type="button" class="dr" data-cb="${i}"><span class="dw"><b>${eur2(b.brut)}</b><small>${b.mois?moisTxt(b.debut.slice(0,7)):perTxt(b)}</small></span>›</button>`).join('')}<div class="rvpi" id="ctP1"></div></div>
+  openSheet(`<h2>${esc(g.emp)}</h2><p class="small mute">${perTxt(g)}</p><p class="${g.etat==='ok'?'':'rvwarn'}">${txt}</p><div class="f2 ctd"><div><b>Bulletin${g.B.length>1?'s':''} : ${eur2(g.sb)}</b>${g.B.map((b,i)=>`<button type="button" class="dr" data-cb="${i}"><span class="dw"><b>${eur2(b.brut)}</b><small>${b.mois?moisTxt(b.debut.slice(0,7)):perTxt(b)}${b.pp.length>1?' · pages '+b.pp.join(' et '):b.p>1?' · page '+b.p:''}</small></span>›</button>`).join('')}<div class="rvpi" id="ctP1"></div></div>
    <div><b>AEM : ${eur2(g.sa)}</b>${g.A.map((a,i)=>`<button type="button" class="dr" data-ca="${i}"><span class="dw"><b>${eur2(a.b)}</b><small>${perTxt(a)}${a.saisi?' · montant de la presta':''}</small></span>›</button>`).join('')||'<p class="small mute">aucune</p>'}<div class="rvpi" id="ctP2"></div></div></div>
-   ${g.B.some(b=>b.mod)?'<button class="btn" id="cdM" style="width:100%;margin-top:10px">La lecture est juste : garder ce modèle</button>':''}<button type="button" class="btn2" id="cdA" style="width:100%;margin-top:10px">Mauvaise lecture du bulletin ? Montrer où lire</button>
+   <button type="button" class="btn2" id="cdA" style="width:100%;margin-top:10px">Voir ou corriger ce que l'appli a lu</button>
    <div class="fbtn"><button class="btn2" id="cdX">‹ Retour</button>${g.etat!=='ok'?`<button class="btn2" id="cdV">${g.vu?'Signaler de nouveau':'C\'est normal, ne plus signaler'}</button>`:''}</div>`);
   const ici=()=>detailControle(g);if(g.B[0])previewInto($('ctP1'),g.B[0].d,g.B[0].p);const a0=dA[0]&&aDoc(dA[0]);a0?previewInto($('ctP2'),a0,dA[0].p):$('ctP2').remove();
   $('panel').querySelectorAll('[data-cb]').forEach(b=>b.onclick=()=>{const x=g.B[+b.dataset.cb];openViewer(Object.assign({},x.d,{page:x.p}),ici)});$('panel').querySelectorAll('[data-ca]').forEach(b=>b.onclick=()=>{const x=g.A[+b.dataset.ca],d=x.doc&&aDoc(x);d?openViewer(Object.assign({},d,{page:x.p}),ici):toast('Aucun document joint pour cette AEM.')});
-  $('cdX').onclick=()=>openControle();$('cdA').onclick=()=>openApprendre(g.B[0].d,'bp',g.B[0].ms[0],openControle,g.B[0].p);if($('cdV'))$('cdV').onclick=async()=>{await ignorer(g.k,!g.vu);openControle()};
-  if($('cdM'))$('cdM').onclick=async()=>{for(const b of g.B)if(b.mod&&MOD.m[b.mod])MOD.m[b.mod].ok=1;await sauverMod();openControle()}}
+  $('cdX').onclick=()=>openControle();$('cdA').onclick=()=>validerBulletin(g.B[0].d,g.B[0].ms[0],openControle);if($('cdV'))$('cdV').onclick=async()=>{await ignorer(g.k,!g.vu);openControle()};}
+
+/* ---------- valider ce que l'appli a lu ---------- */
+/* seul un vrai libellé de total est retenu, pas le nom d'une presta */
+const LIBOK=/BRUT|TOTAL|SALAIRE|REMUNERATION|GAINS?/;
+function aValider(ids,strict){CALC=null;const C=calc3(),R=[];for(const id of ids){const b=C.B.find(b=>b.d.id===id&&!C.connu(b,strict))||C.nonLus.filter(x=>x.d.id===id&&!x.vide).map(x=>({d:x.d,ms:[x.m]}))[0];if(b)R.push([b.d,b.ms[0]])}return R}
+function validerSuite(Q,fin){if(!Q.length)return fin();const[d,m]=Q[0];validerBulletin(d,m,()=>validerSuite(Q.slice(1),fin),Q.length)}
+async function validerBulletin(d,m,retour,reste){const emp=m.employeur||'Sans nom',B=await Local.blob(d.id);if(!B){toast('Fichier absent de cet appareil.');return retour()}
+  let P;try{P=await pagesDe(B)}catch(_){toast('Ce fichier ne peut pas être ouvert.');return retour()}
+  const l=lireBp(P,emp,d.id);LECT[d.id]=l;CALC=null;const F=l.d,dec=MOD.dec[d.id]||'auto',pr=x=>x.debut?x.mois?moisTxt(x.debut.slice(0,7)):perTxt(x):'<span class="warn">non trouvée</span>',ok=F.length&&F.every(f=>f.debut);let k=0;
+  const g=calc3().G.find(g=>g.B.some(b=>b.d.id===d.id));
+  openSheet(`<h2>L'appli a-t-elle bien lu ?</h2><p class="small mute">${esc(d.name||'')}${reste>1?` · encore ${reste} bulletins à valider`:''}</p>
+   ${F.length?F.map((f,i)=>`<button type="button" class="vfi" data-vf="${i}" aria-pressed="${i===0}"><span class="vft">${F.length>1?`Fiche ${i+1} · `:''}${f.pp.length>1?'pages '+f.pp.join(' et '):'page '+f.p}</span><span class="vfl"><span>Employeur</span><b>${esc(emp)}</b></span><span class="vfl"><span>Période</span><b>${pr(f)}</b></span><span class="vfl"><span>Brut</span><b>${eur2(f.b)}</b></span><small class="mute">lu sur la ligne « ${esc(f.lab)} »</small></button>`).join(''):'<p class="rvwarn">Je ne trouve pas de montant brut sur ce bulletin.</p>'}
+   ${F.some(f=>f.dt)?'<p class="rvwarn"><b>Une ou plusieurs fiches ?</b>Je ne suis pas sûr du découpage de ce PDF. Choisis ci-dessous.</p>':''}
+   ${l.n>1?`<div class="fld"><label>Ce PDF de ${l.n} pages contient</label><div class="persel light" id="vD"><button type="button" data-vd="auto" aria-pressed="${dec==='auto'}">Automatique</button><button type="button" data-vd="une" aria-pressed="${dec==='une'}">Une seule fiche</button><button type="button" data-vd="sep" aria-pressed="${dec==='sep'}">Une fiche par page</button></div></div>`:''}
+   ${g&&g.A.length?`<p class="small ${g.etat==='ok'?'':'warn'}">${g.etat==='ok'?'✓ Ce brut correspond à tes AEM.':`Tes AEM donnent ${eur2(g.sa)} sur cette période.`}</p>`:''}
+   <div class="apz" id="vZ"><canvas id="vC"></canvas><i id="vR" class="vsur" hidden></i></div>
+   <div class="fbtn" style="flex-wrap:wrap"><button class="btn2" id="vX">Plus tard</button><button class="btn2" id="vA">${F.length?'Corriger':'Montrer où lire'}</button>${ok?'<button class="btn" id="vO">C\'est juste</button>':''}</div>`);
+  const page=async i=>{k=i;for(const b of $('panel').querySelectorAll('[data-vf]'))b.setAttribute('aria-pressed',+b.dataset.vf===i);const f=F[i],doc=await ouvrirPdf(B);try{const pg=await doc.getPage(f?f.p:1),v0=pg.getViewport({scale:1}),W=$('vZ')?$('vZ').clientWidth:600,v=pg.getViewport({scale:W/v0.width*Math.min(2,devicePixelRatio||1)}),c=$('vC');if(!c)return;c.width=v.width;c.height=v.height;await pg.render({canvasContext:c.getContext('2d'),viewport:v}).promise;const z=$('vR');if(z&&f){z.hidden=false;z.style.cssText=`left:${(f.z[0]-4)/5.95}%;top:${(f.z[1]-10)/8.42}%;width:${(f.z[2]-f.z[0]+8)/5.95}%;height:${14/8.42}%`}}finally{doc.destroy()}};
+  page(0).catch(()=>{});$('panel').querySelectorAll('[data-vf]').forEach(b=>b.onclick=()=>page(+b.dataset.vf).catch(()=>{}));
+  $('vX').onclick=()=>retour();$('vA').onclick=()=>openApprendre(d,'bp',m,()=>retour(),F[k]?F[k].p:1);
+  if($('vD'))$('vD').onclick=async e=>{const b=e.target.closest('[data-vd]');if(!b)return;if(b.dataset.vd==='auto')delete MOD.dec[d.id];else MOD.dec[d.id]=b.dataset.vd;delete MOD.man[d.id];await sauverMod();validerBulletin(d,m,retour,reste)};
+  if($('vO'))$('vO').onclick=async()=>{const une=MOD.dec[d.id]==='une';delete MOD.man[d.id];for(const f of F)MOD.f[cleF(emp,f.sig)]=Object.assign({},MOD.f[cleF(emp,f.sig)],{ok:1},une?{une:1}:{});
+    /* découpage retenu : la présentation lue automatiquement est marquée elle aussi */
+    if(une){delete MOD.dec[d.id];const a=Controle.lireFiches(P);MOD.dec[d.id]='une';for(const f of a)MOD.f[cleF(emp,f.sig)]=Object.assign({},MOD.f[cleF(emp,f.sig)],{ok:1,une:1})}
+    LECT[d.id]=lireBp(P,emp,d.id);await Local.meta('lectures',LECT);await sauverMod();toast('Présentation retenue pour '+emp+'.');retour()}}
 
 /* ---------- apprendre à lire : l'utilisateur entoure les infos ---------- */
-const sauverMod=async()=>{CALC=null;try{await db.doc('config/modeles').set({m:MOD.m,man:MOD.man})}catch(_){toast('Pas pu enregistrer.')}};
+const sauverMod=async()=>{CALC=null;try{await db.doc('config/modeles').set({m:MOD.m,man:MOD.man,f:MOD.f,dec:MOD.dec})}catch(_){toast('Pas pu enregistrer.')}};
 const moisOpt=v=>MOISL.map((x,i)=>`<option value="${pad(i+1)}"${pad(i+1)===v?' selected':''}>${x}</option>`).join('');
 function saisirBrut(d,m,deja,retour){const p=deja.periode,ref=(p&&p.debut)||m.debut;openSheet(`<h2>${deja.brut?'Quel mois ?':'Saisir le brut'}</h2><p class="small mute">${esc(m.employeur)} · ${esc(d.name||'')}</p><div class="rvpi" id="sbP"></div><div class="f2 fld" style="margin-top:10px"><div><label for="sbM">Mois du bulletin</label><select id="sbM">${moisOpt(ref.slice(5,7))}</select></div><div><label for="sbY">Année</label><input type="number" id="sbY" value="${ref.slice(0,4)}"></div></div><div class="fld"><label for="sbB">Montant brut €</label><input type="text" inputmode="decimal" id="sbB" value="${deja.brut?String(deja.brut).replace('.',','):''}"></div><p class="small warn" id="sbE"></p><div class="fbtn"><button class="btn2" id="sbX">Annuler</button><button class="btn" id="sbO">Enregistrer</button></div>`);
   previewInto($('sbP'),d,1);$('sbX').onclick=()=>retour();$('sbO').onclick=async()=>{const b=calc($('sbB').value),y=+$('sbY').value,mo=$('sbM').value;if(!(b>0)||!(y>2000&&y<2100)){$('sbE').textContent='Indique le montant brut et l\'année.';return}const memo=p&&!p.mois&&p.debut.slice(0,7)===y+'-'+mo;MOD.man[d.id]=[memo?{debut:p.debut,fin:p.fin,b}:{debut:`${y}-${mo}-01`,fin:iso(new Date(y,+mo,0)),mois:1,b}];await sauverMod();toast('Brut enregistré pour ce bulletin.');retour()}}
@@ -1122,15 +1158,17 @@ async function openApprendre(d,type,m,retour,page0){const E=ETAPES[type],emp=(m&
   O.onpointerdown=e=>{a=pos(e);O.setPointerCapture(e.pointerId)};O.onpointermove=e=>{if(!a)return;const b=pos(e);tracer({x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y)})};O.onpointercancel=()=>{a=null};
   O.onpointerup=e=>{if(!a)return;const b=pos(e);let r={x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y)};
     if(r.x1-r.x0<6&&r.y1-r.y0<6){const w=T.map(t=>({t,q:Math.abs(t.y-3-a.y)+Math.max(0,t.x-a.x,a.x-t.x-t.w)})).sort((x,y)=>x.q-y.q)[0];if(!w||w.q>16){a=null;R.hidden=true;return}const l=T.filter(t=>Math.abs(t.y-w.t.y)<=2.5).sort((x,y)=>x.x-y.x),ec=E[n][1]==='brut'||E[n][1]==='nombre'?9:22;let i=l.indexOf(w.t),j=i;while(i>0&&l[i].x-(l[i-1].x+l[i-1].w)<ec)i--;while(j<l.length-1&&l[j+1].x-(l[j].x+l[j].w)<ec)j++;r={x0:l[i].x-2,x1:l[j].x+l[j].w+2,y0:w.t.y-10,y1:w.t.y+4}}
-    a=null;tracer(r);tr=Controle.apprendre(T,r,E[n][1]);$('apK').disabled=!tr;$('apV').innerHTML=tr?`Lu : <b>${montrer(tr.valeur)}</b>`:'<span class="warn">Je ne trouve pas cette info ici. Recommence en entourant seulement la valeur.</span>'};
+    a=null;tracer(r);tr=Controle.apprendre(T,r,E[n][1]);$('apK').disabled=!tr;$('apV').innerHTML=tr?`Lu : <b>${montrer(tr.valeur)}</b>${type==='bp'&&E[n][0]==='brut'?tr.champ.lignes.length===1&&LIBOK.test(tr.champ.lignes[0].e)?` <span class="mute">sur la ligne « ${esc(tr.champ.lignes[0].e)} », que l'appli cherchera ensuite</span>`:' <span class="warn">valable pour ce bulletin seulement. Pour les suivants, entoure plutôt le total, à droite de « Montant brut »</span>':''}`:'<span class="warn">Je ne trouve pas cette info ici. Recommence en entourant seulement la valeur.</span>'};
   const suite=async()=>{n++;if(n<E.length)return etape();fin();
     const aBrut=vals.brut!=null,aPer=type==='bp'?vals.periode:vals.debut;if(!champs.brut&&!champs.periode&&!champs.debut&&!champs.heures){if(type==='bp')return saisirBrut(d,m,vals,retour);return retour()}
-    const id='m'+Date.now().toString(36);for(const k in MOD.m)if(MOD.m[k].type===type&&empSame(MOD.m[k].emp,emp||vals.employeur||''))delete MOD.m[k];
-    const util=type==='bp'?aBrut:aPer&&(aBrut||vals.heures!=null);if(util)MOD.m[id]={id,type,emp:emp||matchEmp(vals.employeur||''),txt:vals.employeur||'',champs,le:iso(today())};
-    if(type==='bp'){delete MOD.man[d.id];await sauverMod();if(!aBrut||!aPer)return saisirBrut(d,m,vals,retour);
-      const l=await lireDoc(d,emp).catch(()=>null);if(l){LECT[d.id]=l;await Local.meta('lectures',LECT)}
-      if(!l||!l.d.some(e=>e.b===vals.brut&&e.debut)){MOD.man[d.id]=[Object.assign({debut:vals.periode.debut,fin:vals.periode.fin,b:vals.brut,p:pg},vals.periode.mois?{mois:1}:{})]}CALC=null;await sauverMod();toast('C\'est retenu pour les prochains bulletins de cette société.');analyserFond();retour()}
-    else{await sauverMod();toast('C\'est retenu pour les prochaines AEM de cette société.');retour(util?{type:'aem',employeur:emp||vals.employeur||'',debut:vals.debut,fin:vals.fin||vals.debut,heures:vals.heures||0,jours:vals.jours||0,cachets:0,brut:vals.brut||0,net:0,page:pg}:null)}};
+    const id='m'+Date.now().toString(36),util=type==='bp'?aBrut:aPer&&(aBrut||vals.heures!=null);
+    if(type==='bp'){const L=champs.brut?champs.brut.lignes:[],lib=L.length===1&&LIBOK.test(L[0].e)?L[0].e:'',per=champs.periode&&champs.periode.lignes[0].e.length>=3?champs.periode.lignes[0].e:'';
+      for(const k in MOD.m)if(MOD.m[k].type==='bp'&&empSame(MOD.m[k].emp,emp||vals.employeur||''))delete MOD.m[k];delete MOD.man[d.id];
+      if(lib)MOD.m[id]={id,v:2,type:'bp',prio:1,emp:emp||matchEmp(vals.employeur||''),lib,rang:L[0].rg||0,per,le:iso(today())};await sauverMod();if(!aBrut||!aPer)return saisirBrut(d,m,vals,retour);
+      const l=await lireDoc(d,emp).catch(()=>null);if(l){LECT[d.id]=l;await Local.meta('lectures',LECT)}const juste=l&&l.d.find(e=>e.b===vals.brut&&e.debut===vals.periode.debut);
+      if(juste)MOD.f[cleF(emp,juste.sig)]=Object.assign({},MOD.f[cleF(emp,juste.sig)],{ok:1});else MOD.man[d.id]=[Object.assign({debut:vals.periode.debut,fin:vals.periode.fin,b:vals.brut,p:pg},vals.periode.mois?{mois:1}:{})];
+      CALC=null;await sauverMod();toast(juste&&lib?`Retenu : l'appli cherchera « ${lib} » sur les bulletins de ${emp||'cette société'}.`:'Enregistré pour ce bulletin seulement : aucun libellé fiable à côté du montant.');setTimeout(analyserFond,300);retour()}
+    else{for(const k in MOD.m)if(MOD.m[k].type==='aem'&&empSame(MOD.m[k].emp,emp||vals.employeur||''))delete MOD.m[k];if(util)MOD.m[id]={id,type,emp:emp||matchEmp(vals.employeur||''),txt:vals.employeur||'',champs,le:iso(today())};await sauverMod();toast('C\'est retenu pour les prochaines AEM de cette société.');retour(util?{type:'aem',employeur:emp||vals.employeur||'',debut:vals.debut,fin:vals.fin||vals.debut,heures:vals.heures||0,jours:vals.jours||0,cachets:0,brut:vals.brut||0,net:0,page:pg}:null)}};
   $('apK').onclick=()=>{if(!tr)return;champs[E[n][0]]=tr.champ;vals[E[n][0]]=tr.valeur;suite()};$('apN').onclick=()=>suite();etape()}
 
 /* ---------- carte Déclaration France Travail : uniquement les AEM ---------- */

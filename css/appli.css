@@ -228,3 +228,7 @@ html.simple #hw>#rev{margin-top:22px!important}html.simple #v-accueil [data-st]{
 .ctd{align-items:start}.ctd .dr{min-height:44px}.ctd .rvpi{height:300px}
 @media (max-width:719px){.ctd{grid-template-columns:1fr}.apz{max-height:none}}
 @media (min-width:1000px){.fdr{grid-template-columns:minmax(0,1fr) 90px 90px 130px}.panel:has(.apz),.panel:has(.ctd){max-width:940px}}
+
+/* validation d'un bulletin */
+.vfi{display:grid;gap:4px;width:100%;text-align:left;background:var(--card);border:1.5px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:8px;font-weight:400}.vfi[aria-pressed=true]{border-color:var(--ink)}.vft{font-weight:700;font-size:14px}.vfl{display:flex;justify-content:space-between;gap:12px;font-size:15px}.vfl>span:first-child{color:var(--mute)}.vfl b{text-align:right}
+.vsur{position:absolute;border:2px solid #d0321a;background:rgba(242,194,48,.35);border-radius:3px;pointer-events:none}
