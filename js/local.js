@@ -10,7 +10,7 @@ const req=r=>new Promise((ok,ko)=>{r.onsuccess=()=>ok(r.result);r.onerror=()=>ko
 const fini=t=>new Promise((ok,ko)=>{t.oncomplete=()=>ok();t.onerror=()=>ko(t.error);t.onabort=()=>ko(t.error||new Error('annulé'))});
 function ouvrir(){if(_db)return _db;_db=new Promise((ok,ko)=>{const r=indexedDB.open(NOM,VER);
   r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('fiches'))d.createObjectStore('fiches',{keyPath:'chemin'});if(!d.objectStoreNames.contains('fichiers'))d.createObjectStore('fichiers',{keyPath:'id'});if(!d.objectStoreNames.contains('meta'))d.createObjectStore('meta')};
-  r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>ko(r.error)});return _db}
+  r.onsuccess=()=>{r.result.onversionchange=()=>r.result.close();ok(r.result)};r.onerror=()=>ko(r.error);r.onblocked=()=>setTimeout(()=>{if(r.readyState!=='done')ko(Object.assign(new Error('Une ancienne version de l\'appli est encore ouverte. Ferme-la complètement, avec ses onglets, puis réessaie.'),{bloque:true}))},4000)});_db.catch(()=>{_db=null});return _db}
 async function charger(){const d=await ouvrir();const L=await req(d.transaction('fiches').objectStore('fiches').getAll());cache.clear();for(const f of L)cache.set(f.chemin,f)}
 let pret=null;const init=()=>pret||(pret=charger());
 const copie=x=>JSON.parse(JSON.stringify(x));
@@ -28,7 +28,8 @@ const doc=chemin=>({id:chemin.split('/').pop(),
 const db={doc,collection:nom=>({doc:id=>doc(nom+'/'+(id||hasard())),
   onSnapshot:(cb,err)=>{const f=()=>{const L=[];for(const r of cache.values())if(!r.suppr&&r.chemin.startsWith(nom+'/'))L.push({id:r.chemin.slice(nom.length+1),data:()=>copie(r.data)});cb({docs:L,metadata:{fromCache:false}})};init().then(()=>{ecoute.add(f);f()}).catch(err||(()=>{}))}})};
 
-const cite=id=>{for(const r of cache.values())if(!r.suppr&&r.chemin.startsWith('missions/')&&(r.data.docs||[]).some(d=>d.id===id))return true;return false};
+const docsDe=r=>{if(!r||r.suppr||!r.data)return[];if(r.chemin.startsWith('missions/'))return r.data.docs||[];if(r.chemin.startsWith('corbeille/'))return r.data.quoi==='doc'?(r.data.d?[r.data.d]:[]):(r.data.m&&r.data.m.docs)||[];return[]};
+const cite=id=>{for(const r of cache.values())if(docsDe(r).some(d=>d.id===id))return true;return false};
 const TYPES=/^(application\/pdf|image\/(jpeg|png|webp|heic|gif))$/;
 const fichiers={
   upload:async f=>{const id=hasard()+hasard().slice(0,12),type=TYPES.test(f.type)?f.type:/\.pdf$/i.test(f.name||'')?'application/pdf':'application/octet-stream';
@@ -71,6 +72,9 @@ async function importer({zip,j},{remplacer=false,suivi=()=>{}}={}){await init();
   if(remplacer)for(const r of cache.values())if(r.chemin.startsWith('missions/')&&!r.suppr&&!ids.has(r.chemin))recs.push({chemin:r.chemin,data:null,maj:maintenant(),suppr:true});
   const conf=(nom,cle,val)=>{const c='config/'+nom,ici=cache.get(c),v=val||{};recs.push({chemin:c,data:{[cle]:remplacer||!ici||ici.suppr?v:Object.assign({},v,ici.data[cle]||{})},maj:maintenant(),suppr:false})};
   conf('acronymes','map',j.acronymes);conf('alias','map',j.alias);conf('rappels','ignore',j.rappelsIgnores);
+  if(remplacer)for(const r of cache.values())if(r.chemin.startsWith('corbeille/')&&!r.suppr)recs.push({chemin:r.chemin,data:null,maj:maintenant(),suppr:true});
+  for(const c of j.corbeille||[]){const id=String(c&&c.id||'');if(!/^[\w-]{1,80}$/.test(id)||!c.m||!DATE.test(c.m.debut||''))continue;const chemin='corbeille/'+id,ici=cache.get(chemin);if(!remplacer&&ici)continue;const data=copie(c);delete data.id;recs.push({chemin,data,maj:maintenant(),suppr:false})}
+  if(j.modeles&&j.modeles.m){const c='config/modeles',ici=cache.get(c),v=ici&&!ici.suppr&&!remplacer?ici.data:{};recs.push({chemin:c,data:{m:Object.assign({},j.modeles.m,v.m||{}),man:Object.assign({},j.modeles.man||{},v.man||{})},maj:maintenant(),suppr:false})}
   const s=cache.get('config/settings');if(j.reglages&&(remplacer||!s||s.suppr||!s.data.anniv))recs.push({chemin:'config/settings',data:copie(j.reglages),maj:maintenant(),suppr:false});
   await ecrire(recs);
   if(remplacer){const garde=new Set(L.map(o=>o.id));for(const id of await idsFichiers())if(!garde.has(id))await fichiers.delete(id)}
@@ -81,10 +85,10 @@ async function meta(cle,val){const d=await ouvrir();if(val===undefined)return re
 const toutes=async()=>{await init();return[...cache.values()]};
 /* la version la plus récente gagne ; à date égale, un départage identique sur tous les appareils */
 async function fusionner(recs){await init();const ok=[],vieux=new Set();
-  for(const r of recs){if(!r||!/^(missions|config)\/[\w-]{1,80}$/.test(r.chemin)||typeof r.maj!=='string')continue;
+  for(const r of recs){if(!r||!/^(missions|config|corbeille)\/[\w-]{1,80}$/.test(r.chemin)||typeof r.maj!=='string')continue;
     if(!r.suppr){if(!r.data||typeof r.data!=='object')continue;if(r.chemin.startsWith('missions/')&&(!STATUTS.includes(r.data.statut)||!DATE.test(r.data.debut)||(r.data.fin&&!DATE.test(r.data.fin))))continue}
     const i=cache.get(r.chemin);if(i&&(i.maj>r.maj||(i.maj===r.maj&&JSON.stringify([i.suppr,i.data])>=JSON.stringify([!!r.suppr,r.data]))))continue;
-    if(i&&i.data)for(const d of i.data.docs||[])vieux.add(d.id);
+    for(const d of docsDe(i))vieux.add(d.id);
     ok.push({chemin:r.chemin,data:r.suppr?null:r.data,maj:r.maj,suppr:!!r.suppr})}
   if(ok.length)await ecrire(ok);for(const id of vieux)await fichiers.delete(id);return ok.length}
 async function lireFichier(id){const d=await ouvrir();return req(d.transaction('fichiers').objectStore('fichiers').get(id))}
@@ -93,6 +97,6 @@ const surChangement=f=>ecoute.add(f);
 
 async function espace(){let e={};try{e=await navigator.storage.estimate()}catch(_){}let p=false;try{p=await navigator.storage.persisted()}catch(_){}return{utilise:e.usage||0,garanti:p,fichiers:(await idsFichiers()).size}}
 const garantir=async()=>{try{return await navigator.storage.persist()}catch(_){return false}};
-self.Local={meta,toutes,fusionner,lireFichier,poserFichier,surChangement,blob,idsFichiers,lireSauvegarde,importer,espace,garantir,init};
+self.Local={docsDe,meta,toutes,fusionner,lireFichier,poserFichier,surChangement,blob,idsFichiers,lireSauvegarde,importer,espace,garantir,init};
 self.claude={use:async n=>{if(n==='db'){try{await init()}catch(_){return null}return db}return n==='assets'?fichiers:n==='downloads'?telecharger:n==='sample'?{local:true}:null}};
 })();

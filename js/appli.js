@@ -56,11 +56,11 @@ const ftKey=m=>String(m.fin||m.debut||'').slice(0,7),ftSame=(a,b)=>(+a.jours||0)
 function ftGroups(){const G={};for(const m of M)if(m.statut==='ft')(G[ftKey(m)]??=[]).push(m);return Object.entries(G).filter(([,L])=>L.length>1)}
 function computeFTX(){FTX=new Set();FTC=[];for(const[k,L]of ftGroups()){if(L.every(x=>ftSame(x,L[0])))continue;FTC.push([k,L]);const keep=[...L].sort((a,b)=>String(b.maj||'').localeCompare(String(a.maj||'')))[0];for(const x of L)if(x!==keep)FTX.add(x.id)}}
 async function ftMerge(keep,others){const docs=[...(keep.docs||[])];for(const o of others)for(const d of o.docs||[])if(!docs.some(x=>x.id===d.id))docs.push(d);
-  const r=Object.assign({},keep,{docs,paye:keep.paye||(others.find(o=>o.paye)||{}).paye||''});if(!(await saveM(r)))return false;for(const o of others)await delM(o.id);return true}
+  const r=Object.assign({},keep,{docs,paye:keep.paye||(others.find(o=>o.paye)||{}).paye||''});if(!(await saveM(r)))return false;for(const o of others)await delM(o.id,true);return true}
 async function autoMergeFT(){if(ftBusy||!db)return;const G=ftGroups().filter(([,L])=>L.every(x=>ftSame(x,L[0])));if(!G.length)return;ftBusy=true;
   try{for(const[,L]of G){const s=[...L].sort((a,b)=>(b.paye?1:0)-(a.paye?1:0)||String(a.maj||'').localeCompare(String(b.maj||'')));await ftMerge(s[0],s.slice(1))}toast(G.length+' paiement(s) France Travail en double regroupé(s).')}finally{ftBusy=false}}
 function ftAlertHTML(){return FTC.map(([k,L])=>{const[y,mo]=k.split('-');return `<div class="card ftal"><b>France Travail ${MOISL[+mo-1]} ${y} : deux montants différents</b><p class="small mute" style="margin:2px 0 8px">Choisis celui à garder. En attendant, seul le plus récent est compté. Les documents des deux sont gardés.</p>${L.map(m=>`<div class="ti"><span>${m.jours||0} j · ${eur(m.brut)} brut · <b>${eur(m.net)} net</b>${m.paye?' · payé le '+dd(m.paye):''}<br><small class="mute">${esc((m.docs||[]).map(d=>d.name).join(', ')||'sans document')}</small></span>${(m.docs||[]).length?`<button type="button" class="btn2" data-ftv="${esc(m.id)}">Voir</button>`:'<span></span>'}<button type="button" class="btn" data-ftk="${esc(m.id)}" data-ftg="${esc(k)}">Garder</button></div>`).join('')}</div>`}).join('')}
-function renderAll(){computeFTX();const fa=ftAlertHTML();$('ftAlert').innerHTML=fa;$('ftAlert2').innerHTML=fa;renderHdr();if(view==='accueil')renderHome();if(view==='agenda')renderCal();if(view==='contrats'){renderList();renderDocsTab()}if(view==='prevision')renderPrev();if(view==='reglages')renderSet()}
+function renderAll(){CALC=null;majCouleurs();computeFTX();const fa=ftAlertHTML();$('ftAlert').innerHTML=fa;$('ftAlert2').innerHTML=fa;renderHdr();if(view==='accueil')renderHome();if(view==='agenda')renderCal();if(view==='contrats'){renderList();renderDocsTab();renderBlocs()}if(view==='prevision')renderPrev();if(view==='reglages')renderSet()}
 function renderHdr(){const a=pd(S.anniv);$('hdrDate').textContent=a?'Date anniv. '+dd(S.anniv)+'/'+a.getFullYear():'';}
 
 function renderHome(){const vide=loaded&&!M.length;$('bienvenue').hidden=!vide;$('hw').hidden=vide&&!S.anniv;document.querySelector('.hero').hidden=vide&&!S.anniv;perSel('perSel');const t=totals(),o=+S.objectif||507,p=period(),dr=true;
@@ -95,17 +95,12 @@ function renderHome(){const vide=loaded&&!M.length;$('bienvenue').hidden=!vide;$
   $('verdict').textContent=v;$('verdict').hidden=!v||/^Objectif atteint/.test(v);
   $('dlInfo').textContent=p?`${t.n} prestas ${p.label} : ${t.docs} document${t.docs>1?'s':''} joint${t.docs>1?'s':''}`+(t.sansDoc?`, ${t.sansDoc} presta${t.sansDoc>1?'s':''} sans document.`:'.'):'Renseigne ta date anniversaire dans Réglages.';
   $('dlZip').disabled=!p||!t.docs;
-  const months=monthsOf(p);
-  const data=months.map(d=>{const r={valide:0,attente:0,confirmee:0,option:0,by:{}};for(const m of M){if(NW(m))continue;const f=pd(m.fin||m.debut);if(f.getFullYear()===d.getFullYear()&&f.getMonth()===d.getMonth()&&inPer(m,p)){const c=cat(m),hh=+m.heures||0;r[c]+=hh;const k=m.employeur||'Sans nom';const o=(r.by[c]??={});o[k]=(o[k]||0)+hh}}return r});BARS={months,data};
-  const mx=Math.max(40,...data.map(r=>r.valide+r.attente+r.confirmee+r.option))*1.18;
-  const gc=`grid-template-columns:repeat(${months.length},minmax(0,1fr))`;$('bars').style.cssText=gc;$('blab').style.cssText=gc;
-  $('bars').innerHTML=data.map((r,i)=>`<div class="bar" data-bi="${i}">${['valide','attente','confirmee','option'].filter(k=>r[k]).map(k=>`<i data-k="${k}" style="height:${r[k]/mx*100}%;background:${COL[k]}"></i>`).join('')}${(()=>{const tt=r.valide+r.attente+r.confirmee+r.option;return tt?`<span class="bv">${num(tt)}</span>`:''})()}</div>`).join('');
-  $('blab').innerHTML=months.map(d=>`<span>${MOIS[d.getMonth()].replace('.','').slice(0,4)}</span>`).join('');
+  renderBars(p);renderDeclFT();renderSauv();
   const nx=M.filter(m=>!NW(m)&&pd(m.fin||m.debut)>=today()).sort((x,y)=>x.debut.localeCompare(y.debut)).slice(0,6);
   $('next').innerHTML=nx.length?nx.map(rowHTML).join(''):'<p class="mute">Aucune presta à venir. Ajoute-les dans l\'agenda.</p>';
 }
 function rowHTML(m){const c=cat(m),d=pd(m.debut);if(c==='ft')return `<button class="row" data-id="${esc(m.id)}"><span class="d">${MOIS[pd(m.fin||m.debut).getMonth()]}<small>${pd(m.fin||m.debut).getFullYear()}</small></span><span><span class="e">France Travail</span><span class="small mute">${m.jours||0} j indemnisés · ${dd(m.debut)} → ${dd(m.fin||m.debut)}${m.docs&&m.docs.length?' · '+m.docs.length+' doc.':''}</span></span><span class="r"><span class="pill s-ft">Allocation</span><br><span class="small mute">${eur(m.net||m.brut)} ${m.net?'net':'brut'}</span></span></button>`;
-  return `<button class="row" data-id="${esc(m.id)}"><span class="d">${pad(d.getDate())} ${MOIS[d.getMonth()]}<small>${m.fin&&m.fin!==m.debut?'→ '+dd(m.fin):d.getFullYear()}</small></span><span><span class="e">${esc(m.employeur||(c==='indispo'?'Indispo':'Sans nom'))}</span>${m.titre?`<span class="tt">${esc(m.titre)}</span>`:''}<span class="small mute">${c==='indispo'?esc(m.note||''):num(m.heures)+' h · '+(m.jours||0)+' j'+(m.nuit?' · ☾ de nuit':'')+(m.statut==='travaillee'?' '+KINDS.map(([k])=>`<span class="kb ${hasKind(m,k)?'on':''}">${KSHORT[k]}</span>`).join(''):(m.docs&&m.docs.length?' · '+m.docs.length+' doc.':''))+((()=>{const dl=declDays(m);return dl&&Array.isArray(m.decl)&&m.decl.length&&dl.join()!==workDays(m).join()?' · déclaré '+dl.length+' j':''})())}</span></span><span class="r"><span class="pill s-${c}">${c==='valide'?'AEM ✓':c==='attente'?'AEM manquante':STAT[m.statut]}</span><br><span class="small mute">${c==='indispo'?'':eur(m.brut)}</span></span></button>`}
+  return `<button class="row" data-id="${esc(m.id)}"><span class="d">${pad(d.getDate())} ${MOIS[d.getMonth()]}<small>${m.fin&&m.fin!==m.debut?'→ '+dd(m.fin):d.getFullYear()}</small></span><span><span class="e">${esc(m.employeur||(c==='indispo'?'Indispo':'Sans nom'))}</span>${m.titre?`<span class="tt">${esc(m.titre)}</span>`:''}<span class="small mute">${c==='indispo'?esc(m.note||''):num(m.heures)+' h · '+(m.jours||0)+' j'+(m.nuit?' · ☾ de nuit':'')+(m.statut==='travaillee'?' '+KINDS.map(([k])=>`<span class="kb ${hasKind(m,k)?'on':''}${k==='bp'&&calc3().et.get(m.id)==='ecart'?' al':''}">${KSHORT[k]}${k==='bp'&&calc3().et.has(m.id)?(calc3().et.get(m.id)==='ok'?' ✓':' ⚠'):''}</span>`).join(''):(m.docs&&m.docs.length?' · '+m.docs.length+' doc.':''))+((()=>{const dl=declDays(m);return dl&&Array.isArray(m.decl)&&m.decl.length&&dl.join()!==workDays(m).join()?' · déclaré '+dl.length+' j':''})())}</span></span><span class="r"><span class="pill s-${c}">${c==='valide'?'AEM ✓':c==='attente'?'AEM manquante':STAT[m.statut]}</span><br><span class="small mute">${c==='indispo'?'':eur(m.brut)}</span></span></button>`}
 
 function dayMap(y,mo){const map={};const first=new Date(y,mo,1),last=new Date(y,mo+1,0);
   for(const m of M){if(m.statut==='ft')continue;let a=pd(m.debut),b=pd(m.fin||m.debut);if(b<first||a>new Date(y,mo+1,7)||b<new Date(y,mo,-7))continue;
@@ -138,11 +133,10 @@ function renderDeclCal(y,mo){const W={},D={},U=new Set(),first=new Date(y,mo,1);
   $('cal').innerHTML=h;$('cal').classList.remove('dispo');
   const und=M.filter(m=>U.has(m.id)&&workDays(m).some(d=>pd(d).getMonth()===mo&&pd(d).getFullYear()===y)).length;
   $('msum').innerHTML=[[nd,'jours déclarés'],[nw,'jours travaillés'],[diff,'jours qui diffèrent']].map(([n,l])=>`<div class="card"><b class="big">${n}</b><span class="small mute">${l}</span></div>`).join('')+`<p class="small mute" style="flex-basis:100%;margin:4px 0 0">Plein : jour déclaré et travaillé. « D » : déclaré mais pas travaillé. Barré : travaillé mais pas déclaré. Sans déclaration différente, les jours déclarés sont les jours bloqués.</p>`}
-function todoFor(y,mo){const out=[],inMo=d=>{const x=pd(d);return x.getFullYear()===y&&x.getMonth()===mo};
-  for(const m of M){if(NW(m))continue;const w=workDays(m);if(!w.some(inMo))continue;const lbl=`${m.employeur||'Sans nom'} (${rangesTxt(w.filter(inMo))})`;
-    if(m.statut==='confirmee')out.push({k:'conf:'+m.id,t:`${lbl} : presta passée, encore « confirmée »`,m});
-    else if(m.statut==='travaillee'&&!hasKind(m,'aem'))out.push({k:'doc:'+m.id,t:`AEM ${lbl}`+(m.aem?'':' : pas encore reçue'),m})}
-  const key=y+'-'+pad(mo+1);if(!M.some(m=>m.statut==='ft'&&inMo(m.fin||m.debut)))out.push({k:'ft:'+key,t:`Relevé de situation France Travail de ${MOISL[mo]}`,ft:{debut:iso(new Date(y,mo,1)),fin:iso(new Date(y,mo+1,0))}});
+function todoFor(y,mo){const out=[],key=y+'-'+pad(mo+1),inMo=d=>d.startsWith(key);
+  for(const m of M)if(m.statut==='confirmee'&&workDays(m).some(inMo))out.push({k:'conf:'+m.id,t:`${m.employeur||'Sans nom'} (${rangesTxt(workDays(m).filter(inMo))}) : presta passée, encore « confirmée »`,m});
+  for(const x of manquants().R)if(x.mois===key)out.push({k:x.k,t:`${DT[x.kind]} : ${x.m.employeur||'Sans nom'} (${rangesTxt(workDays(x.m).filter(inMo))})`,m:x.m,kind:x.kind});
+  if(!M.some(m=>m.statut==='ft'&&inMo(m.fin||m.debut)))out.push({k:'ft:'+key,t:`Relevé de situation France Travail de ${MOISL[mo]}`,ft:{debut:iso(new Date(y,mo,1)),fin:iso(new Date(y,mo+1,0))}});
   return out.filter(x=>!IGN[x.k])}
 function renderTodo(){const box=$('todo'),t=today(),pm=new Date(t.getFullYear(),t.getMonth()-1,1),list=todoFor(pm.getFullYear(),pm.getMonth());
   const old=[];for(let i=2;i<=4;i++){const d=new Date(t.getFullYear(),t.getMonth()-i,1);for(const x of todoFor(d.getFullYear(),d.getMonth()))old.push(Object.assign(x,{mo:d}))}
@@ -153,7 +147,7 @@ function renderTodo(){const box=$('todo'),t=today(),pm=new Date(t.getFullYear(),
   box._items=[...list,...old]}
 $('todo').addEventListener('click',async e=>{const box=$('todo');if(e.target.id==='oldT'){oldOpen=!oldOpen;renderTodo();return}
   const a=e.target.closest('[data-todo]'),g=e.target.closest('[data-ign]');
-  if(a){const x=(box._items||[]).find(i=>i.k===a.dataset.todo);if(!x)return;if(x.ft)openFT(x.ft);else openForm(Object.assign({},x.m,x.k.startsWith('conf:')?{statut:'travaillee'}:{}))}
+  if(a){const x=(box._items||[]).find(i=>i.k===a.dataset.todo);if(!x)return;if(x.ft)openFT(x.ft);else if(x.kind)ajouterDirect(x.m,x.kind);else openForm(Object.assign({},x.m,x.k.startsWith('conf:')?{statut:'travaillee'}:{}))}
   if(g){const k=g.dataset.ign;IGN[k]=true;renderTodo();try{await db.doc('config/rappels').set({ignore:Object.assign({},IGN)})}catch(_){delete IGN[k];renderTodo();toast('Pas pu enregistrer.')}}});
 document.addEventListener('click',async e=>{const v=e.target.closest('[data-ftv]'),k=e.target.closest('[data-ftk]');
   if(v){const m=M.find(x=>x.id===v.dataset.ftv);if(m&&m.docs&&m.docs[0])openViewer(m.docs[0],()=>closeSheet(true));return}
@@ -207,7 +201,7 @@ function renderStatsTop(){for(const b of $('stM').children)b.setAttribute('aria-
 $('stM').addEventListener('click',e=>{const b=e.target.closest('[data-stm]');if(!b)return;st.mode=b.dataset.stm;renderStatsTop()});
 $('stK').addEventListener('click',e=>{const b=e.target.closest('[data-stk]');if(!b)return;st.k=+b.dataset.stk;renderStatsTop()});
 $('stY').onchange=()=>{st.y=+$('stY').value;renderStatsTop()};$('stMo').onchange=()=>{st.mo=+$('stMo').value;renderStatsTop()};
-let shm='h';const SHC=['#2fbf6c','#e0623a','#4f8fe0','#f2b23a','#a35cc9','#28b5b5','#e05a8a','#8a9a2c','#c98a5c'];
+let shm='h';
 let shHide=new Set(['__FT']),shSel=-1,SH={V:[],tot:0};
 const shFmt=v=>shm==='h'?num(v)+' h':eur(v);
 function shCenter(){const{V,tot}=SH,c=shSel>=0?V[shSel]:null;
@@ -219,7 +213,7 @@ function shAgg(B){const by={};for(const m of M){const f=m.fin||m.debut;if(f<B.D|
 function renderShare(B){renderCmpCtl();const by=shAgg(B);
   const P=stPrev(),pby=P?shAgg(P):{},pv=o=>!o?0:shm==='h'?(o.h||0):(o.b||0);
   const ALL=Object.entries(by).map(([e,o])=>({e,ft:e==='__FT',v:shm==='h'?(e==='__FT'?0:o.h):o.b,j:o.j||0,hh:o.h||0,bb:o.b||0,ehh:o.eh??o.h??0,ebb:o.eb??o.b??0,pp:shm==='h'?(o.ph||0):(o.pb||0),pe:shm==='h'?(o.eh||0):(o.eb||0),pc:shm==='h'?(o.ch||0):(o.cb||0),po:shm==='h'?(o.oh||0):(o.ob||0),pv:e==='__FT'&&shm==='h'?0:pv(pby[e])})).filter(x=>x.ft?shm!=='h':x.v>0).sort((a,b)=>(a.ft?1:0)-(b.ft?1:0)||b.v-a.v);
-  ALL.forEach((x,i)=>{x.col=x.ft?'#8a7d74':SHC[i%SHC.length];x.lab=x.ft?'France Travail':(acr(x.e)||x.e);x.na=x.ft&&shm==='h'});
+  ALL.forEach((x,i)=>{x.col=socCol(x.e);x.lab=x.ft?'France Travail':(acr(x.e)||x.e);x.na=x.ft&&shm==='h'});
   const V=ALL.filter(x=>!shHide.has(x.e)&&!x.na&&x.v>0),tot=V.reduce((s,x)=>s+x.v,0);SH={V,tot};shSel=-1;
   const ptot=Object.entries(pby).filter(([e])=>!shHide.has(e)&&!(e==='__FT'&&shm==='h')).reduce((s,[,o])=>s+pv(o),0);
   const evo=(v,p)=>!p?(v?'<span class="evn">nouveau</span>':''):(()=>{const d=Math.round((v-p)/p*100);return `<span class="${d>=0?'evp':'evm'}">${d>0?'+':''}${d} %</span>`})();
@@ -228,7 +222,7 @@ function renderShare(B){renderCmpCtl();const by=shAgg(B);
   const arcP=(a,a2)=>{if(a2-a>=Math.PI*2-1e-4)return`M${cx} ${cy-R}A${R} ${R} 0 1 1 ${cx-.01} ${cy-R}L${cx-.01} ${cy-r}A${r} ${r} 0 1 0 ${cx} ${cy-r}Z`;const p=(t,rr)=>[(cx+rr*Math.cos(t)).toFixed(2),(cy+rr*Math.sin(t)).toFixed(2)],lg=a2-a>Math.PI?1:0,[x1,y1]=p(a,R),[x2,y2]=p(a2,R),[x3,y3]=p(a2,r),[x4,y4]=p(a,r);return`M${x1} ${y1}A${R} ${R} 0 ${lg} 1 ${x2} ${y2}L${x3} ${y3}A${r} ${r} 0 ${lg} 0 ${x4} ${y4}Z`};
   V.forEach((x,i)=>{const a2=a+x.v/tot*Math.PI*2,mid=(a+a2)/2,dx=(Math.cos(mid)*10).toFixed(1),dy=(Math.sin(mid)*10).toFixed(1);
     const parts=x.ft?[[x.v,1]]:[[x.pe,1],[x.pc,.5],[x.po,.25]];let b=a;
-    for(const[v,op]of parts){if(!(v>0))continue;const e2=b+v/tot*Math.PI*2;arcs+=`<path d="${arcP(b,e2)}" fill="${x.col}" fill-opacity="${op}" data-si="${i}" style="--dx:${dx}px;--dy:${dy}px"/>`;b=e2}
+    for(const[v,op]of parts){if(!(v>0))continue;const e2=b+v/tot*Math.PI*2;arcs+=`<path d="${arcP(b,e2)}" style="fill:${x.col};fill-opacity:${op};--dx:${dx}px;--dy:${dy}px" data-si="${i}"/>`;b=e2}
     a=a2});
   $('shC').innerHTML=`<svg viewBox="0 0 260 260" class="shd" role="img" aria-label="Répartition par société">${arcs}<g id="shCen">${shCenter()}</g></svg>
    <div class="shl">${ALL.map(x=>{const off=shHide.has(x.e)||x.na,vi=V.indexOf(x);return `<button type="button" class="shr${off?' off':''}" data-se="${esc(x.e)}"${vi>=0?` data-si="${vi}"`:''}${x.na?' disabled':''}><b style="background:${off?'transparent':x.col};border-color:${x.col}"></b><span class="she">${esc(x.lab)}</span><span class="shv">${x.na?'pas d\'heures':shFmt(x.v)}</span><span class="shp">${!off&&tot?Math.round(x.v/tot*100)+' %':''}</span>${x.pp&&!x.ft?`<span class="shparts">${[['Effectué',x.pe,1],['Confirmé',x.pc,.5],['Option',x.po,.25]].filter(q=>q[1]>0).map(q=>`<span><i style="background:${x.col};opacity:${q[2]}"></i>${q[0]} ${shFmt(q[1])}</span>`).join('')}</span>`:''}<span class="shx">${!x.ft&&x.ehh?eur(x.ebb/x.ehh*8)+' / 8 h':''}${P&&!x.na?`${!x.ft&&x.hh?' · ':''}${esc(P.lab)} : ${x.pv?shFmt(x.pv):'—'} → ${evo(x.v,x.pv)}`:''}</span></button>`}).join('')}</div>
@@ -314,7 +308,7 @@ $('sheet').addEventListener('click',e=>{if(e.target===$('sheet')&&!sticky())clos
 addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('sheet').hidden&&!sticky())closeSheet()});
 
 function employers(){return[...new Set(M.filter(m=>m.statut!=='ft').map(m=>m.employeur).filter(Boolean))].sort()}
-function openForm(m){if(m&&m.statut==='ft')return openFT(m);const n=!m||!m.id;m=Object.assign({statut:'confirmee',debut:iso(today()),fin:'',heures:'',jours:'',brut:'',employeur:'',poste:'',aem:false,note:''},m||{});draft=m;
+function openForm(m){if(m&&m.statut==='ft')return openFT(m);const n=!m||!m.id;m=Object.assign({statut:'confirmee',debut:iso(today()),fin:'',heures:'',jours:'',brut:'',employeur:'',poste:'',aem:false,note:''},m||{});m.docs=[...(m.docs||[])];m.decl=[...(m.decl||[])];draft=m;
   openSheet(`<h2>${n?'Nouvelle presta':'Modifier'}</h2>
   <div class="seg" id="fSeg">${Object.entries(STAT).map(([k,l])=>`<button type="button" data-s="${k}" aria-pressed="${m.statut===k}">${l}</button>`).join('')}</div>
   <form id="frm">
@@ -363,14 +357,15 @@ function openForm(m){if(m&&m.statut==='ft')return openFT(m);const n=!m||!m.id;m=
   $('fDeclOpen').onclick=()=>{draft._declOpen=true;sync();renderDecl();$('fDd').focus()};
   $('fDecl').onclick=e=>{const b=e.target.closest('[data-dr]');if(!b)return;draft.decl.splice(+b.dataset.dr,1);renderDecl();snap()};
   $('fDeb').addEventListener('change',renderDecl);$('fFin').addEventListener('change',renderDecl);$('fNuit').addEventListener('change',renderDecl);
+  const voirCf=()=>{const L=aVerifier(Object.assign({},draft,readForm()));$('fMsg').innerHTML=L.length?'<span class="warn">Déjà pris : '+esc(conflitTxt(L))+'.</span>':'';$('fSave').textContent='Enregistrer'};for(const x of['fDeb','fFin','fNuit'])$(x).addEventListener('change',()=>setTimeout(voirCf,0));if(n)voirCf();
   $('fFile').onchange=()=>{const f=$('fFile').files[0];$('fFile').value='';if(f)attachToForm(f,addKind)};
-  $('fDocs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.add){addKind=b.dataset.add;$('fFile').click();return}const i=+b.dataset.i;const d=draft.docs[i];if(b.dataset.a==='voir'){Object.assign(draft,readForm());openViewer(d,()=>openForm(draft))}else if(b.dataset.a==='ret'){if(!b.dataset.c){b.dataset.c=1;b.textContent='Sûr ?';return}draft.docs.splice(i,1);(draft._removed??=[]).push(d.id);renderDocs();snap()}};
+  $('fDocs').onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.add){addKind=b.dataset.add;$('fFile').click();return}const i=+b.dataset.i;const d=draft.docs[i];if(b.dataset.a==='voir'){Object.assign(draft,readForm());openViewer(d,()=>openForm(draft))}else if(b.dataset.a==='ret'){if(!b.dataset.c){b.dataset.c=1;b.textContent='Sûr ?';return}draft.docs.splice(i,1);(draft._new||[]).includes(d.id)?assets.delete(d.id).catch(()=>{}):(draft._removed??=[]).push(d);renderDocs();snap()}};
   if($('fDel'))$('fDel').onclick=async()=>{if($('fDel').dataset.c){await delM(m.id);closeSheet()}else{$('fDel').dataset.c=1;$('fDel').textContent='Confirmer ?'}};
-  $('frm').onsubmit=async e=>{e.preventDefault();const r=Object.assign({},m,readForm(),{statut:draft.statut});if(!r.debut){$('fMsg').textContent='Il faut une date de début.';return}if(r.fin<r.debut)r.fin=r.debut;if(r.statut!=='travaillee')r.aem=false;if(r.statut==='indispo')r.nuit=false;r.employeur=matchEmp(r.employeur);$('fSave').disabled=true;const rem=draft._removed||[];const ok=await saveM(r);if(ok){if(assets)for(const id of rem)assets.delete(id).catch(()=>{});closeSheet(true)}else{$('fSave').disabled=false;$('fMsg').textContent='Pas pu enregistrer. Réessaie.'}};
+  $('frm').onsubmit=async e=>{e.preventDefault();const r=Object.assign({},m,readForm(),{statut:draft.statut});if(!r.debut){$('fMsg').textContent='Il faut une date de début.';return}if(r.fin<r.debut)r.fin=r.debut;{const L=aVerifier(r),q=L.map(x=>x.m.id).join()+r.debut+r.fin;if(L.length&&draft._cf!==q){draft._cf=q;$('fMsg').innerHTML='<span class="warn">Déjà pris : '+esc(conflitTxt(L))+'.</span>';$('fSave').textContent='Enregistrer quand même';return}}if(r.statut!=='travaillee')r.aem=false;if(r.statut==='indispo')r.nuit=false;r.employeur=matchEmp(r.employeur);$('fSave').disabled=true;const rem=draft._removed||[];const ok=await saveM(r);if(ok){await jeterDocs(rem,r);closeSheet(true)}else{$('fSave').disabled=false;$('fMsg').textContent='Pas pu enregistrer. Réessaie.'}};
 }
 async function readFTDoc(f){const r=await lire(f);return r.type==='ft'?r.docs:[]}
 function openFT(m){const t=today(),d0=new Date(t.getFullYear(),t.getMonth()-1,1),d1=new Date(t.getFullYear(),t.getMonth(),0),n=!m||!m.id;
-  m=Object.assign({statut:'ft',employeur:FT,debut:iso(d0),fin:iso(d1),jours:'',brut:'',net:'',paye:'',note:'',docs:[]},m||{});draft=m;
+  m=Object.assign({statut:'ft',employeur:FT,debut:iso(d0),fin:iso(d1),jours:'',brut:'',net:'',paye:'',note:'',docs:[]},m||{});m.docs=[...(m.docs||[])];draft=m;
   openSheet(`<h2>${n?'Paiement France Travail':'Modifier le paiement'}</h2><form id="ftf">
   <div class="f2 fld"><div><label for="tDeb">Période du</label><input type="date" id="tDeb" value="${esc(m.debut)}" required></div><div><label for="tFin">au</label><input type="date" id="tFin" value="${esc(m.fin||m.debut)}"></div></div>
   <div class="f3 fld"><div><label for="tJ">Jours indemnisés</label><input type="number" id="tJ" inputmode="decimal" value="${esc(m.jours)}"></div><div><label for="tB">Brut €</label><input type="number" id="tB" step="0.01" inputmode="decimal" value="${esc(m.brut)}"></div><div><label for="tN">Net versé €</label><input type="number" id="tN" step="0.01" inputmode="decimal" value="${esc(m.net)}"></div></div>
@@ -381,7 +376,7 @@ function openFT(m){const t=today(),d0=new Date(t.getFullYear(),t.getMonth()-1,1)
   <div class="fbtn">${n?'':'<button type="button" class="del" id="fDel">Supprimer</button>'}<button type="button" class="btn2" id="fCancel">Annuler</button><button class="btn" id="fSave">Enregistrer</button></div></form>`);
   const rd=()=>({debut:$('tDeb').value,fin:$('tFin').value||$('tDeb').value,jours:+$('tJ').value||0,brut:+$('tB').value||0,net:+$('tN').value||0,paye:$('tP').value,note:$('fNote').value.trim(),docs:draft.docs||[]});
   renderDocs();$('panel').addEventListener('input',()=>{Object.assign(draft,rd());snap()});
-  $('fDocs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i,d=draft.docs[i];if(b.dataset.a==='voir'){Object.assign(draft,rd());openViewer(d,()=>openFT(draft))}else if(b.dataset.a==='ret'){if(!b.dataset.c){b.dataset.c=1;b.textContent='Sûr ?';return}draft.docs.splice(i,1);(draft._removed??=[]).push(d.id);renderDocs();snap()}};
+  $('fDocs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const i=+b.dataset.i,d=draft.docs[i];if(b.dataset.a==='voir'){Object.assign(draft,rd());openViewer(d,()=>openFT(draft))}else if(b.dataset.a==='ret'){if(!b.dataset.c){b.dataset.c=1;b.textContent='Sûr ?';return}draft.docs.splice(i,1);(draft._new||[]).includes(d.id)?assets.delete(d.id).catch(()=>{}):(draft._removed??=[]).push(d);renderDocs();snap()}};
   $('fAttach').onclick=()=>$('fFile').click();
   $('fFile').onchange=async()=>{const f=$('fFile').files[0];$('fFile').value='';if(!f)return;const msg=$('fDocMsg');msg.innerHTML='<span class="spin"></span>Envoi du fichier…';let d;
     try{d=await uploadDoc(f)}catch(e){msg.textContent='Le fichier n\'a pas pu être envoyé.';return}
@@ -394,14 +389,14 @@ function openFT(m){const t=today(),d0=new Date(t.getFullYear(),t.getMonth()-1,1)
     catch(e){msg.textContent='Document joint, mais lecture impossible. Complète à la main.'}};
   $('fCancel').onclick=()=>closeSheet();
   if($('fDel'))$('fDel').onclick=async()=>{if($('fDel').dataset.c){await delM(m.id);closeSheet(true)}else{$('fDel').dataset.c=1;$('fDel').textContent='Confirmer ?'}};
-  $('ftf').onsubmit=async e=>{e.preventDefault();const r=Object.assign({},m,rd(),{statut:'ft',employeur:FT,heures:0,aem:false});if(!r.debut){$('fMsg').textContent='Il faut une période.';return}if(r.fin<r.debut)r.fin=r.debut;$('fSave').disabled=true;const rem=draft._removed||[];if(await saveM(r)){if(assets)for(const id of rem)assets.delete(id).catch(()=>{});closeSheet(true)}else{$('fSave').disabled=false;$('fMsg').textContent='Pas pu enregistrer. Réessaie.'}}}
+  $('ftf').onsubmit=async e=>{e.preventDefault();const r=Object.assign({},m,rd(),{statut:'ft',employeur:FT,heures:0,aem:false});if(!r.debut){$('fMsg').textContent='Il faut une période.';return}if(r.fin<r.debut)r.fin=r.debut;$('fSave').disabled=true;const rem=draft._removed||[];if(await saveM(r)){await jeterDocs(rem,r);closeSheet(true)}else{$('fSave').disabled=false;$('fMsg').textContent='Pas pu enregistrer. Réessaie.'}}}
 function renderDecl(){const box=$('fDecl');if(!box)return;{const has=(draft.decl||[]).length>0;$('wDeclNew').hidden=has&&!draft._declAdding;$('fDeclMore').hidden=!has||!!draft._declAdding}const tmp=Object.assign({},draft,{debut:$('fDeb').value,fin:$('fFin').value,nuit:$('fNuit').checked,aem:$('fAem').checked});const R=draft.decl||[],w=workDays(tmp),dl=declDays(tmp);
   box.innerHTML=(R.length?`<div class="docs">${R.map((r,i)=>`<div class="doc"><span class="dn">${r.d===r.f?dd(r.d):'du '+dd(r.d)+' au '+dd(r.f)}<small>${spanDays(r.d,r.f).length} j · ${r.src==='aem'?'d\'après l\'AEM':r.src==='identique'?'identique au travail':'saisi'}${r.h?' · '+num(r.h)+' h':''}</small></span><span></span><button type="button" class="del" data-dr="${i}" aria-label="Retirer cette période">✕</button></div>`).join('')}</div>`:'')+
   `<p class="small ${dl&&dl.length!==w.length?'warn':'mute'}" style="margin:4px 0 8px">${dl?`${dl.length} jour${dl.length>1?'s':''} déclaré${dl.length>1?'s':''} pour ${w.length} jour${w.length>1?'s':''} travaillé${w.length>1?'s':''}`+(R.length?'':' : identique aux jours bloqués. Ajoute une période pour déclarer autrement.'):''}</p>`}
 const KINDS=[['aem','AEM'],['bp','Bulletin de paie'],['ctt','Contrat'],['cs','Congés spectacles']],KSHORT={aem:'AEM',bp:'BP',ctt:'CTT',cs:'CS'};
 function docKind(d){if(d.kind)return d.kind;const n=String(d.name||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toUpperCase();
   if(/\[AEM\]|(^|[^A-Z])AEM|ATTESTATION/.test(n))return'aem';if(/T#U00E9L|^TELECHARG/.test(n))return'bp';if(/\[BP\]|BULLETIN|PAIE|_BUL_|^BP-|TELECHARGEMENT/.test(n))return'bp';if(/\[CS\]|CONGE|CERTIFICAT|^CS-|-CS\./.test(n))return'cs';if(/\[CTT\]|CONTRAT|CONT_|CDDU/.test(n))return'ctt';return'autre'}
-const hasKind=(m,k)=>(m.docs||[]).some(d=>docKind(d)===k);
+const hasKind=(m,k)=>(m.docs||[]).some(d=>kindOf(d)===k);
 let addKind='aem';
 function renderDocs(){if(draft.statut==='ft')return renderDocsFlat();const L=draft.docs||[];
   if(draft.statut==='confirmee'){const C=L.filter(d=>docKind(d)==='ctt'),O=L.filter(d=>docKind(d)!=='ctt');const one=d=>{const i=L.indexOf(d);return `<div class="doc"><span class="dn">${esc(d.name||'Document')}<small>${/pdf/.test(d.type)?'PDF':'Photo'}</small></span><button type="button" class="btn2" data-a="voir" data-i="${i}">Voir</button><button type="button" class="del" data-a="ret" data-i="${i}">Retirer</button></div>`};
@@ -467,10 +462,10 @@ let _pdfP=null;
 function loadScript(src){return new Promise((ok,ko)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>ko(new Error('script'));document.head.appendChild(s)})}
 function ensurePdf(){if(window.pdfjsLib)return Promise.resolve(window.pdfjsLib);if(!_pdfP)_pdfP=(async()=>{await loadScript('vendor/pdf.min.js');window.pdfjsLib.GlobalWorkerOptions.workerSrc='vendor/pdf.worker.min.js';return window.pdfjsLib})().catch(e=>{_pdfP=null;throw e});return _pdfP}
 async function ouvrirPdf(blob){const lib=await ensurePdf();return lib.getDocument({data:await blob.arrayBuffer(),isEvalSupported:false,standardFontDataUrl:'vendor/standard_fonts/'}).promise}
-async function saveM(m){const r=Object.assign({},m);const id=r.id||(db?db.collection('missions').doc().id:'off-'+Date.now().toString(36)+Math.random().toString(36).slice(2,7));delete r.id;delete r._new;delete r._removed;delete r._fin;delete r._declOpen;delete r._declAdding;delete r._pending;r.maj=new Date().toISOString();
+async function saveM(m){const r=Object.assign({},m);const id=r.id||(db?db.collection('missions').doc().id:'off-'+Date.now().toString(36)+Math.random().toString(36).slice(2,7));delete r.id;delete r._new;delete r._removed;delete r._cf;delete r._fin;delete r._declOpen;delete r._declAdding;delete r._pending;r.maj=new Date().toISOString();
   if(!db){toast('Stockage indisponible sur cet appareil.');return false}
   try{await db.doc('missions/'+id).set(r);return id}catch(e){console.warn(e);toast('Pas pu enregistrer sur cet appareil : la mémoire est peut-être pleine.');return false}}
-async function delM(id){const m=M.find(x=>x.id===id);try{await db.doc('missions/'+id).delete();for(const d of (m&&m.docs)||[])await assets.delete(d.id)}catch(e){toast('Pas pu supprimer.')}}
+async function delM(id,direct){const m=M.find(x=>x.id===id);try{if(m&&!direct){const c=JSON.parse(JSON.stringify(m));await jeter({quoi:'presta',m:c})}await db.doc('missions/'+id).delete();if(m&&!direct)toast('Mis à la corbeille (en bas de Documents).');if(direct)for(const d of (m&&m.docs)||[])await assets.delete(d.id)}catch(e){toast('Pas pu supprimer.')}}
 let setT;function saveS(){clearTimeout(setT);setT=setTimeout(async()=>{if(!db)return;try{await db.doc('config/settings').set({anniv:S.anniv,annivPrev:S.annivPrev||'',annivNext:S.annivNext||'',objectif:+S.objectif||507,hj:+S.hj||8,tj:+S.tj||250,gshow:gShow(),perso:S.perso||{mode:'none'}})}catch(e){toast('Réglages non enregistrés.')}},600)}
 $('sAnniv').onchange=()=>{S.anniv=$('sAnniv').value;saveS();renderHdr()};
 $('sPrev').onchange=()=>{S.annivPrev=$('sPrev').value;saveS()};
@@ -593,9 +588,9 @@ async function analyse(files0){draft=null;
     const same=M.find(m=>(m.docs||[]).some(d=>d.name===f.name&&+d.size===f.size));
     if(same){nDup++;p.textContent=`${f.name} : déjà dans l'appli (${same.statut==='ft'?'France Travail':same.employeur} du ${dd(same.debut)}), ignoré.`;continue}
     try{doc=await uploadDoc(f);up.push(doc.id)}catch(e){p.textContent=`${f.name} : envoi impossible${e&&e.code==='too_large'?' (fichier trop lourd)':e&&e.code==='quota_exceeded'?' (espace de stockage plein)':e&&e.code==='unsupported_type'?' (format refusé)':''}.`;continue}
-    let lu=null,why='';try{lu=await lire(f)}catch(e){why=e&&e.name==='PasswordException'?' (PDF protégé par un mot de passe)':e&&/InvalidPDF/i.test(String(e.name))?' (PDF abîmé)':' (illisible)'}
+    let lu=null,why='';try{lu=await lire(f);if(!lu.docs.length&&!lu.vide&&(lu.type==='aem'||!lu.type)){const x=await lireAem(f,'');if(x.docs.length)lu=Object.assign(x,{type:'aem'})}}catch(e){why=e&&e.name==='PasswordException'?' (PDF protégé par un mot de passe)':e&&/InvalidPDF/i.test(String(e.name))?' (PDF abîmé)':' (illisible)'}
     const list=lu?lu.docs:[];
-    if(!list.length){let ty=(lu&&lu.type)||Lecture.typeDe(f.name,'')||'autre';if(ty==='ft')ty='autre';E.push({type:ty,doc,src:f.name,texte:lu?lu.texte:'',nonLu:ty==='aem'});
+    if(!list.length){let ty=(lu&&lu.type)||Lecture.typeDe(f.name,'')||'autre';if(ty==='ft')ty='autre';E.push({type:ty,doc,src:f.name,texte:lu?lu.texte:'',nonLu:ty==='aem',lisible:!!(lu&&!lu.vide)});
       p.textContent=`${f.name} : ${ty==='aem'?(lu&&lu.vide?'AEM scannée ou en photo':'AEM')+', chiffres à remplir à la main':ty==='autre'?'pas reconnu'+why+', à rattacher à la main':DTS[ty]}`;continue}
     const seen=new Set();for(const a of list){const k=a.type+'|'+(a.numero||'')+'|'+a.debut+'|'+a.fin+'|'+norm(a.employeur);if(seen.has(k))continue;seen.add(k);E.push(Object.assign(a,{doc,src:f.name}))}
     p.textContent=`${f.name} : ${[...seen].map(k=>DTS[k.split('|')[0]]).join(', ')}`}
@@ -640,12 +635,13 @@ function prefill(g){g.dup=g.items.map(e=>isDupItem(g,e));g.on=g.dup.map(d=>!d);g
   if(g.kind==='ft'){const e=g.items.find(x=>x.jours||x.brut||x.net)||g.items[0],t=g.target||{};
     g.v={debut:e.debut||t.debut||g.mo+'-01',fin:e.fin||t.fin||'',jours:+e.jours||+t.jours||0,brut:+e.brut||+t.brut||0,net:+e.net||+t.net||0,paye:e.paye||t.paye||''};return}
   const t=g.target,A=g.items.filter(x=>x.type==='aem'),S=A.filter(x=>!x.nonLu);
-  const sum=k=>S.reduce((s,x)=>s+(+x[k]||0),0);
+  const dj=t&&S.length?(t.decl||[]).filter(x=>x.src==='aem'&&x.h!=null&&!S.some(e=>x.d===e.debut&&(x.f||x.d)===(e.fin||e.debut))):[],dk={heures:'h',jours:'j',brut:'b'};g.dj={h:0,j:0,b:0};for(const x of dj)for(const k of['h','j','b'])g.dj[k]+= +x[k]||0;
+  const sum=k=>S.reduce((s,x)=>s+(+x[k]||0),0)+(g.dj[dk[k]]||0);
   g.v={titre:(t&&t.titre)||'',employeur:t?t.employeur:(g.emp||''),debut:t?t.debut:(g.debut||''),fin:t?(t.fin||t.debut):(g.fin||''),
     jours:S.length?sum('jours'):(t?+t.jours||0:0),heures:S.length?sum('heures'):(t?+t.heures||0:0),brut:S.length?sum('brut'):(t?+t.brut||0:0),
     poste:(t&&t.poste)||(g.items.find(x=>x.poste)||{}).poste||''};
   g.changes=!!S.length;g.warn=aemWarn(g)}
-function aemWarn(g){const v=g.v,W=[];if(!g.items.some(x=>x.type==='aem'))return W;if(g.items.some(x=>x.nonLu))W.push('AEM sans texte lisible (scan ou photo) : recopie les chiffres depuis l\'aperçu');
+function aemWarn(g){const v=g.v,W=[];if(!g.items.some(x=>x.type==='aem'))return W;if(g.items.some(x=>x.nonLu))W.push(g.items.some(x=>x.nonLu&&x.lisible)?'Présentation inconnue : montre à l\'appli où lire, ou recopie les chiffres':'AEM sans texte lisible (scan ou photo) : recopie les chiffres depuis l\'aperçu');
   if(!v.heures)W.push('Heures non lues');if(!v.brut)W.push('Salaire brut non lu');if(!v.jours)W.push('Jours non lus');
   if(v.debut&&v.fin&&v.fin<v.debut)W.push('La date de fin est avant la date d\'embauche');
   if(v.debut&&v.fin){const n=Math.round((pd(v.fin)-pd(v.debut))/864e5)+1;if(v.jours>n)W.push(`${v.jours} jours pour une période de ${n} jour${n>1?'s':''} ?`)}
@@ -669,8 +665,8 @@ async function previewInto(el,d,pn){if(!el)return;if(!d){el.innerHTML='<span cla
   try{const doc=await ouvrirPdf(B);const pg=await doc.getPage(Math.min(pn,doc.numPages));const vp=pg.getViewport({scale:1.6});
     const c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;const u=c.toDataURL('image/jpeg',.85);PVC.set(ck,u);put(u)}
   catch(_){if(el.dataset.id===ck)el.innerHTML='<span class="small mute">Aperçu indisponible : utilise « Voir ».</span>'}}
-function review(G,up){let i=0;const used=new Set();
-  const finish=async(msg)=>{for(const id of up)if(!used.has(id))assets.delete(id).catch(()=>{});closeSheet(true);toast(msg)};
+function review(G,up,retour){let i=0;const used=new Set();
+  const finish=async(msg)=>{for(const id of up)if(!used.has(id))assets.delete(id).catch(()=>{});closeSheet(true);toast(msg);analyserFond();if(retour)setTimeout(retour,150)};
   let saved=0,skipped=0;
   const show=()=>{if(i>=G.length)return finish(`${saved} carte(s) enregistrée(s)${skipped?', '+skipped+' ignorée(s)':''}.`);
     const g=G[i],v=g.v,isFT=g.kind==='ft';
@@ -680,7 +676,7 @@ function review(G,up){let i=0;const used=new Set();
     const opts=isFT?'':`<div class="fld"><label>Rattacher à</label><select id="rT">${''}${g.docOnly&&!g.target?'<option value="__skip" selected>Choisis la presta à laquelle le joindre…</option>':''}<option value="">Nouvelle presta</option>${candidates(g).map(m=>`<option value="${esc(m.id)}" ${g.target&&g.target.id===m.id?'selected':''}>${nmOf(m)}</option>`).join('')}${g.orphan&&!g.docOnly?'<option value="__skip">Ne pas rattacher (ignorer)</option>':''}</select></div>`;
     openSheet(`<div class="rvtop"><span class="small mute">Carte ${i+1} / ${G.length}</span><button class="btn2" id="rTrust">Faire confiance : tout valider</button></div>
     <h2 style="margin-top:6px">${head}</h2>${g.warn&&g.warn.length?`<div class="rvwarn"><b>À vérifier</b>${g.warn.map(w=>'<div>• '+esc(w)+'</div>').join('')}</div>`:''}${g.allDup?'<p class="small" style="background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 10px">Ces documents semblent <b>déjà enregistrés</b> pour cette presta (mêmes dates et mêmes montants). Ils sont décochés : tu peux ignorer cette carte.</p>':g.dup.some(Boolean)?'<p class="small mute">Les documents marqués « déjà là » sont décochés.</p>':''}
-    <div class="rvprev"><div class="rvpt" id="rvTabs">${g.items.map((e,k)=>`<button type="button" data-pv="${k}" aria-pressed="${k===(g.pv??0)}">${DTS[g.types[k]]||'Doc'}${g.items.filter((x,j)=>g.types[j]===g.types[k]).length>1?' '+(g.items.slice(0,k+1).filter((x,j)=>g.types[j]===g.types[k]).length):''}</button>`).join('')}<button type="button" id="rvBig" class="rvbig">Agrandir</button></div><div class="rvpi" id="rvImg"><span class="small mute">Chargement…</span></div></div>
+    ${g.items.some(x=>x.nonLu&&x.lisible)?'<button type="button" class="btn2" id="rAp" style="width:100%;margin-bottom:8px">Montrer à l\'appli où lire</button>':''}<div class="rvprev"><div class="rvpt" id="rvTabs">${g.items.map((e,k)=>`<button type="button" data-pv="${k}" aria-pressed="${k===(g.pv??0)}">${DTS[g.types[k]]||'Doc'}${g.items.filter((x,j)=>g.types[j]===g.types[k]).length>1?' '+(g.items.slice(0,k+1).filter((x,j)=>g.types[j]===g.types[k]).length):''}</button>`).join('')}<button type="button" id="rvBig" class="rvbig">Agrandir</button></div><div class="rvpi" id="rvImg"><span class="small mute">Chargement…</span></div></div>
     <div class="rvdocs">${g.items.map((e,k)=>`<div class="rvd"><label class="check" style="min-height:32px;flex:none"><input type="checkbox" class="rOn" data-k="${k}" ${g.on[k]?'checked':''}></label><span class="dn">${esc(e.src)}${g.dup[k]?' <small class="mute">· déjà là</small>':''}</span><select class="rTy" data-k="${k}">${Object.entries(DT).map(([t,l])=>`<option value="${t}" ${g.types[k]===t?'selected':''}>${l}</option>`).join('')}</select><button type="button" class="btn2 rV" data-k="${k}">Voir</button></div>`).join('')}</div>
     ${opts}
     ${isFT?`<div class="f2 fld"><div><label>Période du</label><input type="date" id="rDeb" value="${esc(v.debut)}"></div><div><label>au</label><input type="date" id="rFin" value="${esc(v.fin)}"></div></div>
@@ -698,6 +694,7 @@ function review(G,up){let i=0;const used=new Set();
       else{const tv=q('rT');g.skip=tv==='__skip';if(g.docOnly&&tv===''&&!g.wantNew){g.wantNew=true;return true}if(!g.skip){const nt=tv?(M.find(m=>m.id===tv)||SESS.get(tv)||null):null;if((nt&&nt.id)!==(g.target&&g.target.id)){g.target=nt;g.orphan=false;if(nt)Object.assign(v,{employeur:nt.employeur,debut:nt.debut,fin:nt.fin||nt.debut});if(!g.changes&&nt)Object.assign(v,{jours:+nt.jours||0,heures:+nt.heures||0,brut:+nt.brut||0});return true}}
         Object.assign(v,{titre:q('rTit').trim(),employeur:q('rEmp'),debut:q('rDeb'),fin:q('rFin')||q('rDeb'),jours:+q('rJ')||0,heures:+q('rH')||0,brut:+q('rB')||0})}};
     if($('rT'))$('rT').onchange=()=>{if(read())show()};
+    if($('rAp'))$('rAp').onclick=()=>{read();const it=g.items.find(x=>x.nonLu&&x.lisible);openApprendre(it.doc,'aem',{employeur:v.employeur||(g.target&&g.target.employeur)||'',debut:v.debut},e=>{if(e){Object.assign(it,e,{nonLu:false});if(!g.target){const mt=findMatch({employeur:matchEmp(e.employeur),debut:e.debut,fin:e.fin});if(mt){g.target=mt;g.orphan=false}g.emp=matchEmp(e.employeur);g.debut=e.debut;g.fin=e.fin}prefill(g)}show()})};
     document.querySelectorAll('.rV').forEach(b=>b.onclick=()=>{read();openViewer(g.items[+b.dataset.k].doc,show)});
     if(g.pv==null){const ai=g.items.findIndex((e,k)=>g.types[k]==='aem');g.pv=ai<0?0:ai}
     const loadPv=()=>{for(const b of $('rvTabs').querySelectorAll('[data-pv]'))b.setAttribute('aria-pressed',+b.dataset.pv===g.pv);const it=g.items[g.pv];previewInto($('rvImg'),it&&it.doc,it&&+it.page||1)};
@@ -723,7 +720,7 @@ async function saveGroup(g,used){const v=g.v,docs=g.items.map((e,k)=>g.on[k]&&e.
   if(hasA||kinds.includes('bp')||(passed&&(!t||t.statut==='confirmee'||t.statut==='option')))r.statut='travaillee';else if(!t)r.statut='confirmee';
   if(hasA){r.aem=true;const D=v.debut,F=v.fin||v.debut;const A=g.items.filter((e,k)=>g.on[k]&&g.types[k]==='aem');
     r.decl=(r.decl||[]).filter(x=>x.src!=='identique'&&!(x.src==='aem'&&A.some(e=>x.d===(e.debut||D)&&x.f===(e.fin||e.debut||F))));
-    if(A.length===1)r.decl.push({d:A[0].debut||D,f:A[0].fin||A[0].debut||F,src:'aem',h:v.heures,b:v.brut,j:v.jours,doc:A[0].doc?A[0].doc.id:null});
+    if(A.length===1){const q=g.dj||{h:0,j:0,b:0};r.decl.push({d:A[0].debut||D,f:A[0].fin||A[0].debut||F,src:'aem',h:Math.max(0,v.heures-q.h),b:Math.max(0,Math.round((v.brut-q.b)*100)/100),j:Math.max(0,v.jours-q.j),doc:A[0].doc?A[0].doc.id:null})}
     else for(const e of A)r.decl.push({d:e.debut||D,f:e.fin||e.debut||F,src:'aem',h:+e.heures||0,b:+e.brut||0,j:+e.jours||0,doc:e.doc?e.doc.id:null});
     r.decl.sort((x,y)=>x.d.localeCompare(y.d))}
   Object.assign(r,{heures:v.heures,brut:v.brut,jours:v.jours});if(!r.poste&&v.poste)r.poste=v.poste;if(v.titre)r.titre=v.titre;
@@ -826,8 +823,6 @@ function calc(s){s=String(s??'').trim().replace(/\s/g,'').replace(/,/g,'.').repl
   try{const v=add();return i===s.length&&isFinite(v)?Math.round(v*100)/100:NaN}catch(_){return NaN}}
 
 let BARS=null;
-function bubbleHTML(i,k){const r=BARS.data[i],d=BARS.months[i],o=r.by[k]||{};const L=Object.entries(o).sort((a,b)=>b[1]-a[1]);
-  return `<div class="bbh"><b style="background:${COL[k]}"></b>${LAB[k]} · ${MOISL[d.getMonth()]} ${d.getFullYear()}</div><div class="bbt">${num(r[k])} h</div>`+L.map(([e,hh])=>`<div class="bbl"><span>${esc(acr(e)||e)}</span><span>${num(hh)} h</span></div>`).join('')}
 function showBubble(seg,x,y){const bb=$('bubble');bb.innerHTML=bubbleHTML(+seg.parentElement.dataset.bi,seg.dataset.k);bb.hidden=false;
   const w=bb.offsetWidth,hh=bb.offsetHeight,W=innerWidth,H=innerHeight;let left=x+14,top=y+14;if(left+w>W-8)left=x-w-14;if(left<8)left=8;if(top+hh>H-8)top=y-hh-14;if(top<8)top=8;bb.style.left=left+'px';bb.style.top=top+'px'}
 const hideBubble=()=>{$('bubble').hidden=true};
@@ -893,15 +888,16 @@ $('bkGo').onclick=async()=>{const msg=$('bkMsg'),btn=$('bkGo');
     for(const m of [...missions].sort((a,b)=>a.debut.localeCompare(b.debut)))for(const d of m.docs||[]){if(docs.has(d.id))continue;
       const dt=docDate(d,m)||m.debut,dir='documents/'+String(dt).slice(0,7)+'/'+safe(m.statut==='ft'?'FRANCE TRAVAIL':m.employeur)+'/',nm=safe(d.name||('document'+(/pdf/.test(d.type)?'.pdf':'.jpg')));
       let k=dir+nm,i=2;while(used.has(k.toLowerCase()))k=dir+nm.replace(/(\.[^.]*)?$/,` (${i++})$1`);used.add(k.toLowerCase());docs.set(d.id,{id:d.id,name:d.name||nm,type:d.type||'',size:0,path:k})}
+    for(const c of COR)for(const d of c.quoi==='presta'?c.m.docs||[]:[c.d]){if(docs.has(d.id))continue;const nm=safe(d.name||'document');let k='documents/corbeille/'+nm,i=2;while(used.has(k.toLowerCase()))k='documents/corbeille/'+nm.replace(/(\.[^.]*)?$/,` (${i++})$1`);used.add(k.toLowerCase());docs.set(d.id,{id:d.id,name:d.name||nm,type:d.type||'',size:0,path:k})}
     const L=[...docs.values()],manquants=[];let n=0,pos=0;
     const un=async o=>{for(let t=0;t<3;t++){try{const b=await Local.blob(o.id);if(!b)return false;o.size=b.size;if(!o.type)o.type=b.type;zip.file(o.path,b);return true}catch(_){await new Promise(x=>setTimeout(x,600*(t+1)))}}return false};
     await Promise.all(Array.from({length:4},async()=>{while(pos<L.length){const o=L[pos++];if(!(await un(o)))manquants.push(o);n++;msg.innerHTML=`<span class="spin"></span>Document ${n} sur ${L.length}…`}}));
     const dedans=L.filter(o=>!manquants.includes(o));
-    zip.file('donnees.json',JSON.stringify({format:'mon-intermittence',version:1,exporteLe:new Date().toISOString(),missions,reglages:S,acronymes:A,alias:AL,rappelsIgnores:IGN,documents:dedans,manquants:manquants.map(o=>({id:o.id,name:o.name,path:o.path}))},null,1));
+    zip.file('donnees.json',JSON.stringify({format:'mon-intermittence',version:1,exporteLe:new Date().toISOString(),missions,reglages:S,acronymes:A,alias:AL,rappelsIgnores:IGN,corbeille:COR,modeles:MOD,documents:dedans,manquants:manquants.map(o=>({id:o.id,name:o.name,path:o.path}))},null,1));
     msg.innerHTML='<span class="spin"></span>Création du fichier…';
     const blob=await zip.generateAsync({type:'blob',compression:'STORE'},x=>{msg.innerHTML=`<span class="spin"></span>Création du fichier… ${Math.round(x.percent)} %`});
     const t=today(),name='Mon intermittence - sauvegarde '+iso(t)+'.zip';
-    await downloads.save({filename:name,data:blob});
+    await downloads.save({filename:name,data:blob});if(!manquants.length)noterSauv();
     msg.textContent=`Sauvegarde prête : ${missions.length} fiches et ${dedans.length} documents (${Math.round(blob.size/1048576)} Mo).`+(manquants.length?` Attention, ${manquants.length} document(s) n'ont pas pu être copiés : ${manquants.slice(0,5).map(o=>o.name).join(', ')}${manquants.length>5?'…':''}. Relance l'export.`:'')}
   catch(e){msg.textContent=e&&e.code==='declined'?'Téléchargement annulé.':e&&e.code==='host_unavailable'?'L\'appli ne peut pas enregistrer de fichier ici : ouvre-la dans un navigateur, sur ordinateur.':e&&e.code==='too_large'?'Fichier trop gros pour cet appareil : fais l\'export sur ordinateur.':'La sauvegarde n\'a pas pu être créée. Réessaie.'}
   btn.disabled=false};
@@ -971,13 +967,217 @@ function confirmerLien(o){const d=o!=='abime'&&Sync.config;
   $('syX').onclick=()=>closeSheet();if($('syG'))$('syG').onclick=async()=>{$('syG').disabled=true;$('syM').innerHTML='<span class="spin"></span>Connexion…';try{await Sync.rejoindre(o);Local.garantir();closeSheet();go('reglages');$('syCard').scrollIntoView({block:'center'});Sync.synchro()}catch(e){$('syM').textContent=e.message||'Association impossible.';$('syG').disabled=false}}}
 const vueSync=()=>{dessinerSync();const l=Sync.prendreLien();if(l)setTimeout(()=>confirmerLien(l),400)};Sync.surVue(vueSync);vueSync();
 
+/* ---------- couleurs stables par société : les 8 plus grosses, toutes périodes ---------- */
+let COLS=new Map(),CALC=null;
+function majCouleurs(){const t={};for(const m of M)if(!NW(m)&&m.statut!=='option'&&m.employeur)t[m.employeur]=(t[m.employeur]||0)+(+m.brut||0);COLS=new Map(Object.entries(t).sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).slice(0,8).map(([e],i)=>[e,i+1]))}
+const socCol=e=>e==='__FT'?'var(--cft)':COLS.has(e)?`var(--c${COLS.get(e)})`:'var(--c0)';
+
+/* ---------- graphique mois par mois ---------- */
+let gr={u:'h',p:'statut',ft:true};try{gr=Object.assign(gr,JSON.parse(localStorage.getItem('mi-graph')||'{}'))}catch(_){}
+const grFmt=v=>gr.u==='h'?num(v)+' h':eur(v);
+function renderBars(p){const months=monthsOf(p),petit=innerWidth<720,ST={valide:'Validées (AEM)',attente:'AEM manquante',confirmee:'Confirmées',option:'Options'};
+  for(const b of $('grU').children)b.setAttribute('aria-pressed',b.dataset.gu===gr.u);for(const b of $('grP').children)b.setAttribute('aria-pressed',b.dataset.gp===gr.p);$('grFt').checked=gr.ft;$('grFtW').hidden=gr.u==='h';
+  const val=m=>{const q=m.statut==='confirmee'||m.statut==='option'?planVals(m):{h:+m.heures||0,b:+m.brut||0};return gr.u==='h'?q.h:q.b};
+  const data=months.map(d=>{const S=new Map();let tot=0;
+    for(const m of M){if(m.statut==='indispo'||!inPer(m,p))continue;const f=pd(m.fin||m.debut);if(f.getFullYear()!==d.getFullYear()||f.getMonth()!==d.getMonth())continue;
+      if(m.statut==='ft'){if(gr.u==='h'||!gr.ft||FTX.has(m.id))continue;const v=+m.brut||0;if(!v)continue;const s=S.get('ft')||{o:99,lab:'France Travail',col:socCol('__FT'),op:1,v:0,net:0,j:0,L:{}};s.v+=v;s.net+= +m.net||0;s.j+= +m.jours||0;S.set('ft',s);tot+=v;continue}
+      const v=val(m);if(!v)continue;const c=cat(m),e=m.employeur||'Sans nom';tot+=v;let k,s;
+      if(gr.p==='statut'){k=c;s=S.get(k)||{o:['valide','attente','confirmee','option'].indexOf(c),lab:ST[c],col:COL[c],op:1,v:0,L:{}}}
+      else{const n=COLS.get(e)||50,q=c==='confirmee'?1:c==='option'?2:0;k=n+'-'+q;s=S.get(k)||{o:n+q/10,soc:n,lab:n===50?'Autres sociétés':e,col:n===50?'var(--c0)':socCol(e),op:[1,.55,.3][q],st:['','confirmé','en option'][q],v:0,L:{}}}
+      s.v+=v;s.L[e]=(s.L[e]||0)+v;S.set(k,s)}
+    return{tot,segs:[...S.values()].sort((a,b)=>a.o-b.o)}});
+  const mx=Math.max(gr.u==='h'?40:500,...data.map(r=>r.tot))*1.18;
+  /* sur petit écran, les blocs trop fins rejoignent « Autres sociétés » ; le détail reste au toucher */
+  if(gr.p==='soc'&&petit)for(const r of data){const fin=r.segs.filter(s=>s.soc&&s.soc!==50&&s.v<mx*.035);if(fin.length<2)continue;let a=r.segs.find(s=>s.soc===50&&s.op===1);if(!a){a={o:50,soc:50,lab:'Autres sociétés',col:'var(--c0)',op:1,v:0,L:{}};r.segs.push(a)}for(const s of fin){a.v+=s.v;for(const e in s.L)a.L[e]=(a.L[e]||0)+s.L[e]}r.segs=r.segs.filter(s=>!fin.includes(s)).sort((x,y)=>x.o-y.o)}
+  BARS={months,data};const gc=`grid-template-columns:repeat(${months.length},minmax(0,1fr))`;$('bars').style.cssText=gc;$('blab').style.cssText=gc;
+  const court=v=>gr.u==='h'?num(v):petit?(v/1000).toFixed(1).replace('.',',')+'k':Math.round(v).toLocaleString('fr-FR')+' €';
+  $('bars').innerHTML=data.map((r,i)=>`<div class="bar" data-bi="${i}">${r.segs.map((s,j)=>`<i data-k="${j}" style="height:calc(${s.v/mx*100}% - 2px)"><b style="background:${s.col};opacity:${s.op}"></b></i>`).join('')}${r.tot?`<span class="bv">${court(r.tot)}</span>`:''}</div>`).join('');
+  $('blab').innerHTML=months.map(d=>`<span>${MOIS[d.getMonth()].replace('.','').slice(0,4)}</span>`).join('');
+  const vus=new Map();for(const r of data)for(const s of r.segs){const k=s.soc||s.lab;if(!vus.has(k))vus.set(k,s)}
+  $('grL').innerHTML=[...vus.values()].sort((a,b)=>a.o-b.o).map(s=>`<span><i style="background:${s.col}"></i>${esc(s.soc&&s.soc!==50?acr(s.lab)||s.lab:s.lab)}</span>`).join('')+(gr.p==='soc'&&data.some(r=>r.segs.some(s=>s.op<1))?'<span class="mute">plus clair : confirmé, puis option</span>':'')}
+function bubbleHTML(i,k){const r=BARS.data[i],d=BARS.months[i],s=r.segs[k];if(!s)return'';const L=Object.entries(s.L).sort((a,b)=>b[1]-a[1]);
+  return `<div class="bbh"><b style="background:${s.col}"></b>${esc(s.lab)}${s.st?' · '+s.st:''} · ${MOISL[d.getMonth()]} ${d.getFullYear()}</div><div class="bbt">${grFmt(s.v)}</div>`+(s.net!=null?`<div class="bbl"><span>Net versé</span><span>${eur(s.net)}</span></div><div class="bbl"><span>Jours indemnisés</span><span>${s.j}</span></div>`:L.length>1||s.lab!==(L[0]||[])[0]?L.map(([e,v])=>`<div class="bbl"><span>${esc(acr(e)||e)}</span><span>${grFmt(v)}</span></div>`).join(''):'')+`<div class="bbl mute"><span>Part du mois</span><span>${Math.round(s.v/r.tot*100)} %</span></div>`}
+$('barsC').addEventListener('click',e=>{const u=e.target.closest('[data-gu]'),q=e.target.closest('[data-gp]');if(u)gr.u=u.dataset.gu;if(q)gr.p=q.dataset.gp;if(u||q){try{localStorage.setItem('mi-graph',JSON.stringify(gr))}catch(_){}hideBubble();renderBars(period())}});
+$('grFt').onchange=()=>{gr.ft=$('grFt').checked;try{localStorage.setItem('mi-graph',JSON.stringify(gr))}catch(_){}renderBars(period())};
+
+/* ---------- lecture en arrière-plan des AEM et bulletins déjà rangés ---------- */
+const LV=3;let LECT={},MOD={m:{},man:{}},COR=[],SAV=null,anaEnCours=false,anaReste=0;
+const mig=()=>{MOD.m=MOD.m||{};MOD.man=MOD.man||{}};
+const kindOf=d=>{const k=docKind(d);return k==='autre'&&LECT[d.id]&&LECT[d.id].t?LECT[d.id].t:k};
+const modelesPour=(type,emp,texte)=>{const t=norm(texte);return Object.values(MOD.m).filter(m=>m.type===type&&((emp&&empSame(m.emp,emp))||(m.txt&&norm(m.txt).length>=3&&t.includes(norm(m.txt)))))};
+const modSig=emp=>Object.values(MOD.m).filter(m=>m.type==='bp'&&empSame(m.emp,emp)).map(m=>m.id).join();
+async function pagesDe(blob){const doc=await ouvrirPdf(blob),P=[];try{for(let i=1;i<=Math.min(doc.numPages,40);i++){const pg=await doc.getPage(i),v=pg.getViewport({scale:1});P.push(Lecture.mots((await pg.getTextContent()).items,v.width,v.height));pg.cleanup()}}finally{doc.destroy()}return P}
+async function lireDoc(d,emp){const k=docKind(d);if(!/pdf/.test(d.type)&&!/\.pdf$/i.test(d.name||''))return{v:LV,t:k==='autre'?'':k,d:[],vide:true};
+  const B=await Local.blob(d.id);if(!B)return null;
+  if(k==='aem'||k==='autre'){const doc=await ouvrirPdf(B);let r;try{r=await Lecture.lirePdf(doc,d.name)}finally{doc.destroy()}if(r.type!=='bp'||k==='aem')return{v:LV,t:r.type||'',d:r.type==='aem'?r.docs.map(e=>({debut:e.debut,fin:e.fin,h:e.heures,j:e.jours,b:e.brut,emp:e.employeur,num:e.numero,p:e.page})):[],vide:r.vide}}
+  const P=await pagesDe(B),D=[],txt=P.map(T=>T.map(t=>t.s).join(' ')).join(' ');
+  for(let i=0;i<P.length;i++){let b=Controle.bulletin(P[i]);for(const m of modelesPour('bp',emp,txt)){const x=Controle.parModele(P[i],m);if(x&&(x.debut||(b&&b.debut))){b=Object.assign(x,x.debut?{}:{debut:b.debut,fin:b.fin,mois:b.mois});b.mod=m.id;break}}if(b)D.push({debut:b.debut,fin:b.fin,mois:b.mois?1:0,b:b.brut,p:i+1,mod:b.mod||''})}
+  return{v:LV,mv:modSig(emp),t:'bp',d:D,vide:txt.replace(/\s/g,'').length<40}}
+async function analyserFond(){if(anaEnCours||!loaded)return;anaEnCours=true;let n=0;
+  try{for(;;){const Q=[],vu=new Set();for(const m of M){if(NW(m))continue;for(const d of m.docs||[]){if(vu.has(d.id))continue;vu.add(d.id);const k=docKind(d);if((k==='aem'||k==='bp'||k==='autre')&&!(LECT[d.id]&&LECT[d.id].v===LV&&(LECT[d.id].t!=='bp'||LECT[d.id].vide||(LECT[d.id].mv||'')===modSig(m.employeur))))Q.push([d,m.employeur])}}
+      anaReste=Q.length;if(!Q.length)break;const[d,emp]=Q[0];let r=null;try{r=await lireDoc(d,emp)}catch(_){r={v:LV,t:'',d:[],vide:false}}
+      if(!r)r={v:LV,t:'',d:[],absent:true};else if(r.vide&&r.t==='bp')r.mv=modSig(emp);LECT[d.id]=r;n++;if(n%15===0){await Local.meta('lectures',LECT);CALC=null;if($('sheet').hidden&&view!=='reglages')renderAll()}
+      await new Promise(x=>setTimeout(x,document.hidden?200:25))}}
+  finally{anaEnCours=false;anaReste=0}
+  if(n){await Local.meta('lectures',LECT);CALC=null;if($('sheet').hidden)renderAll()}}
+
+/* ---------- AEM, bulletins, contrôle ---------- */
+function calc3(){if(CALC)return CALC;const A=[],cle=new Map(),B=[],sig=new Map(),nonLus=[];
+  const ajA=a=>{const k=[a.emp,a.debut,a.fin,a.b,a.h].join('|'),L=cle.get(k)||[];const x=L.find(y=>!y.num||!a.num||y.num===a.num);if(x){x.ms.push(a.ms[0]);return}L.push(a);cle.set(k,L);A.push(a)};
+  for(const m of M){if(m.statut!=='travaillee')continue;const emp=m.employeur||'Sans nom',D=(m.decl||[]).filter(x=>x.src==='aem'&&x.d),docs=(m.docs||[]),dA=docs.filter(d=>kindOf(d)==='aem');let n=0;const lu=(id,d,f)=>{const L=LECT[id];return L&&L.d.find(e=>e.debut===d&&e.fin===f)};
+    for(const x of D){const e=x.doc&&lu(x.doc,x.d,x.f||x.d),seul=D.length===1;ajA({emp,debut:x.d,fin:x.f||x.d,h:x.h!=null?+x.h:seul?+m.heures||0:0,j:x.j!=null?+x.j:seul?+m.jours||0:0,b:x.b!=null?+x.b:seul?+m.brut||0:0,doc:x.doc||null,p:e?e.p:1,num:e?e.num:'',ms:[m]});n++}
+    for(const d of dA){if(D.some(x=>x.doc===d.id))continue;for(const e of(LECT[d.id]||{d:[]}).d){if(e.b==null||e.h==null)continue;if(!ovl(e.debut,e.fin,m.debut,m.fin||m.debut)||(e.emp&&!empSame(matchEmp(e.emp),emp)))continue;if(D.some(x=>x.d===e.debut&&(x.f||x.d)===e.fin))continue;ajA({emp,debut:e.debut,fin:e.fin,h:e.h,j:e.j,b:e.b,doc:d.id,p:e.p,num:e.num,ms:[m]});n++}}
+    if(!n&&(m.aem||dA.length))ajA({emp,debut:m.debut,fin:m.nuit?workDays(m).slice(-1)[0]:(m.fin||m.debut),h:+m.heures||0,j:+m.jours||0,b:+m.brut||0,doc:dA[0]?dA[0].id:null,p:1,num:'',ms:[m],saisi:true});
+    for(const d of docs){if(kindOf(d)!=='bp')continue;const L=MOD.man[d.id]?{d:MOD.man[d.id]}:LECT[d.id];if(!L)continue;const T=L.d.filter(x=>x.b&&x.debut);
+      if(!T.length){if(!nonLus.some(x=>x.d.id===d.id))nonLus.push({d,m,vide:L.vide});continue}
+      const s=emp+'|'+(d.size||'')+'|'+JSON.stringify(T.map(x=>[x.debut,x.fin,x.b])),y=sig.get(s);if(y){y.forEach(b=>b.ms.includes(m)||b.ms.push(m));continue}
+      const N=T.map(x=>({emp,debut:x.debut,fin:x.fin||x.debut,brut:x.b,mois:x.mois,p:x.p||1,d,ms:[m],mod:x.mod&&MOD.m[x.mod]&&!MOD.m[x.mod].ok?x.mod:''}));sig.set(s,N);B.push(...N)}}
+  const G=Controle.comparer(B,A.map(a=>Object.assign(a,{brut:a.b}))).filter(g=>g.B.length),et=new Map();
+  for(const g of G){g.k='ctl:'+norm(g.emp)+':'+g.debut+':'+g.fin+':'+g.sb+':'+g.sa;g.vu=!!IGN[g.k];const e=g.etat==='ok'||g.vu?'ok':g.etat==='sansAem'?'':'ecart';if(e)for(const x of[...g.B,...g.A])for(const m of x.ms)if(et.get(m.id)!=='ecart'&&ovl(m.debut,m.fin||m.debut,g.debut,g.fin))et.set(m.id,e)}
+  return CALC={A,B,G,nonLus,et}}
+
+/* ---------- documents manquants : réclamés seulement une fois le mois terminé ---------- */
+const moisJ=m=>[...new Set(workDays(m).map(d=>d.slice(0,7)))];
+function couvert(m,kind,mo){const C=calc3(),emp=m.employeur||'Sans nom',docs=(m.docs||[]).filter(d=>kindOf(d)===kind),W=workDays(m).filter(d=>d.startsWith(mo)),L=kind==='aem'?C.A.filter(a=>a.doc):C.B;
+  if(L.some(x=>x.emp===emp&&!x.saisi&&W.some(d=>d>=x.debut&&d<=x.fin)))return true;if(!docs.length)return false;const MO=moisJ(m);if(MO.length===1||docs.length>=MO.length)return true;
+  const miens=L.filter(x=>x.ms.includes(m)&&!x.saisi);if(!miens.length)return true;if(kind==='aem')return miens.reduce((s,x)=>s+x.j,0)>=(+m.jours||workDays(m).length);return miens.some(x=>x.debut.slice(0,7)===mo||x.fin.slice(0,7)===mo)}
+function manquants(){const t=iso(today()).slice(0,7),R=[],S2=[];for(const m of M){if(m.statut!=='travaillee')continue;const MO=moisJ(m).filter(x=>x<t);if(!MO.length)continue;
+    for(const mo of MO)for(const kind of['aem','bp']){const k='m:'+m.id+':'+kind+':'+mo;if(IGN[k]||(kind==='aem'&&IGN['doc:'+m.id]))continue;if(!couvert(m,kind,mo))R.push({m,kind,mois:mo,k})}
+    const fin=moisJ(m).slice(-1)[0];if(fin<t)for(const kind of['ctt','cs']){const k='m:'+m.id+':'+kind+':'+fin;if(!IGN[k]&&!hasKind(m,kind))S2.push({m,kind,mois:fin,k})}}
+  const tri=(a,b)=>b.mois.localeCompare(a.mois)||b.m.debut.localeCompare(a.m.debut)||a.kind.localeCompare(b.kind);return{R:R.sort(tri),S:S2.sort(tri)}}
+const moisTxt=x=>MOISL[+x.slice(5,7)-1]+' '+x.slice(0,4);
+async function ignorer(k,v){if(v===false)delete IGN[k];else IGN[k]=true;CALC=null;try{await db.doc('config/rappels').set({ignore:Object.assign({},IGN)})}catch(_){toast('Pas pu enregistrer.')}}
+let manqAutres=false;
+function openManquants(){const Q=manquants();const bloc=L=>{const par=new Map();for(const x of L){const k=x.mois+'|'+x.m.id;if(!par.has(k))par.set(k,[]);par.get(k).push(x)}let h='',c='';
+    for(const X of par.values()){const{m,mois}=X[0];if(mois!==c){h+=`<div class="dm">${moisTxt(mois)}</div>`;c=mois}h+=`<div class="mq"><b>${esc(m.employeur||'Sans nom')}</b> <span class="small mute">${rangesTxt(workDays(m).filter(d=>d.startsWith(mois)))}${m.titre?' · '+esc(m.titre):''}</span>${X.map(x=>`<div class="ti"><span>${DT[x.kind]}</span><button type="button" class="btn" data-mqa="${esc(x.k)}">Ajouter</button><button type="button" class="btn2" data-mqi="${esc(x.k)}">Ignorer</button></div>`).join('')}</div>`}return h};
+  const top=$('panel').scrollTop;openSheet(`<h2>Documents manquants</h2><p class="small mute">Un document est réclamé à partir du 1er du mois suivant. « Ignorer » : pour un document que tu n'auras jamais.</p>${Q.R.length?bloc(Q.R):'<p>Rien ne manque, tout est à jour.</p>'}
+    ${Q.S.length?`<button type="button" class="btn2" id="mqS" style="width:100%;margin-top:14px">${manqAutres?'Masquer':'Voir'} les contrats et congés spectacles à compléter (${Q.S.length})</button>${manqAutres?bloc(Q.S):''}`:''}<div class="fbtn"><button class="btn2" id="mqX">Fermer</button></div>`);$('panel').scrollTop=top;
+  const T=[...Q.R,...Q.S];$('mqX').onclick=()=>closeSheet();if($('mqS'))$('mqS').onclick=()=>{manqAutres=!manqAutres;openManquants()};
+  $('panel').querySelectorAll('[data-mqa]').forEach(b=>b.onclick=()=>{const x=T.find(y=>y.k===b.dataset.mqa);if(x)ajouterDirect(x.m,x.kind,openManquants)});$('panel').querySelectorAll('[data-mqi]').forEach(b=>b.onclick=async()=>{await ignorer(b.dataset.mqi);openManquants()})}
+function ajouterDirect(m,kind,retour){const i=document.createElement('input');i.type='file';i.accept='application/pdf,image/*';i.multiple=true;i.onchange=async()=>{const F=[...i.files].filter(okType);if(!F.length)return;const up=[];
+    openSheet(`<h2>${DT[kind]}</h2><p id="adM"><span class="spin"></span>Ajout en cours…</p>`);const m0=()=>M.find(x=>x.id===m.id)||m;
+    try{if(kind!=='aem'){let r=Object.assign({},m0(),{docs:[...(m0().docs||[])]}),n=0,deja=0;const neufs=[];for(const f of F){if(r.docs.some(d=>d.name===f.name&&+d.size===f.size)){deja++;continue}const d=await uploadDoc(f);d.kind=kind;r.docs.push(d);neufs.push(d);n++}
+        if(n&&!(await saveM(r)))throw 0;let t=n?`${DT[kind]} ajouté à ${r.employeur} (${dd(r.debut)}).`:'Ce fichier est déjà joint à cette presta.';
+        if(kind==='bp')for(const d of neufs){const l=await lireDoc(d,r.employeur).catch(()=>null);if(l){LECT[d.id]=l;await Local.meta('lectures',LECT);CALC=null;const e=l.d.find(x=>x.b&&x.debut);if(!e)t+=' Le brut n\'a pas pu être lu.';else if(!l.d.some(x=>ovl(x.debut,x.fin,r.debut,r.fin||r.debut)))t+=` Attention : ce bulletin concerne le ${dd(e.debut)}, pas cette presta.`;else{await new Promise(x=>setTimeout(x,60));const g=calc3().G.find(g=>g.B.some(b=>b.d.id===d.id));if(g)t+=g.etat==='ok'?` Brut conforme à l'AEM : ${eur2(g.sb)}.`:g.etat==='sansAem'?` Brut lu : ${eur2(g.sb)}.`:` Attention : ${eur2(g.sb)} sur le bulletin, ${eur2(g.sa)} sur l'AEM.`}}}
+        toast(t);retour?retour():closeSheet(true);return}
+      const P=[],reste=[];let non=[];for(const f of F){const doc=await uploadDoc(f);up.push(doc.id);const R=await lireAem(f,m.employeur);if(!R.docs.length){non.push({type:'aem',doc,src:f.name,nonLu:true,lisible:!R.vide,debut:m.debut,fin:m.fin||m.debut});continue}
+        for(const a of R.docs){Object.assign(a,{doc,src:f.name});(ovl(a.debut,a.fin,m.debut,m.fin||m.debut)&&(!a.employeur||empSame(matchEmp(a.employeur),m.employeur))?P:reste).push(a)}}
+      let alerte='';if(!P.length&&!non.length&&reste.length){P.push(reste.shift());const a=P[0];alerte=!empSame(matchEmp(a.employeur),m.employeur)?`Cette AEM est au nom de ${a.employeur}, pas de ${m.employeur}`:`Cette AEM va du ${dd(a.debut)} au ${dd(a.fin)}, en dehors de cette presta`}
+      const g={kind:'presta',target:m0(),emp:m.employeur,debut:m.debut,fin:m.fin||m.debut,items:[...P,...non]};prefill(g);if(alerte)g.warn=[alerte,...(g.warn||[])];
+      review([g,...(reste.length?group(reste):[])],up,retour)}
+    catch(e){$('adM').textContent=e&&e.code==='quota_exceeded'?'Plus assez de place sur cet appareil.':'Le fichier n\'a pas pu être ajouté.';$('panel').insertAdjacentHTML('beforeend','<div class="fbtn"><button class="btn" id="adF">Fermer</button></div>');$('adF').onclick=()=>closeSheet()}};i.click()}
+const eur2=n=>(+n||0).toLocaleString('fr-FR',{minimumFractionDigits:2,maximumFractionDigits:2})+' €';
+/* AEM : lecture normale, puis modèles appris */
+async function lireAem(f,emp){const r=await lire(f);if(r.docs.length&&r.type==='aem')return r;if(r.vide||!/pdf/.test(f.type))return{docs:[],vide:r.vide,texte:r.texte};
+  const D=[],P=await pagesDe(f);for(const mo of modelesPour('aem',emp||'',r.texte)){P.forEach((T,i)=>{const e=Controle.parModele(T,mo);if(e){e.page=i+1;e.employeur=e.employeur||emp||'';D.push(e)}});if(D.length)break}return{docs:D,vide:false,texte:r.texte}}
+
+function renderBlocs(){const Q=manquants(),b=$('mqB');b.hidden=!Q.R.length;if(Q.R.length){const n=new Set(Q.R.map(x=>x.m.id)).size;b.innerHTML=`<b>${Q.R.length} document${Q.R.length>1?'s':''} manquant${Q.R.length>1?'s':''}</b><span>${n} presta${n>1?'s':''} · touche pour voir et ajouter ›</span>`}
+  const C=calc3(),ec=C.G.filter(g=>!g.vu&&(g.etat==='plus'||g.etat==='moins')).length,ok=C.G.filter(g=>g.etat==='ok'||g.vu).length,nl=C.nonLus.length;$('ctB').hidden=!C.G.length&&!nl&&!anaEnCours;
+  $('ctB').classList.toggle('al',ec>0);$('ctB').innerHTML=`<b>Contrôle des salaires</b><span>${anaEnCours&&anaReste?`Lecture des documents : encore ${anaReste}…`:`${ok} conforme${ok>1?'s':''}${ec?` · ${ec} écart${ec>1?'s':''}`:''}${nl?` · ${nl} non lu${nl>1?'s':''}`:''} ›`}</span>`;
+  $('coB').hidden=!COR.length;$('coB').textContent=`Corbeille (${COR.length})`}
+$('mqB').onclick=openManquants;$('ctB').onclick=()=>openControle();$('coB').onclick=openCorbeille;
+
+/* ---------- contrôle bulletin / AEM ---------- */
+const perTxt=g=>g.debut===g.fin?dd(g.debut)+'/'+g.debut.slice(0,4):dd(g.debut)+' → '+dd(g.fin)+'/'+g.fin.slice(0,4);
+let ctTous=false;
+function openControle(){const C=calc3(),E=C.G.filter(g=>!g.vu&&(g.etat==='plus'||g.etat==='moins')),SA=C.G.filter(g=>g.etat==='sansAem'&&!g.vu),AP=C.G.filter(g=>g.B.some(b=>b.mod)),OK=C.G.filter(g=>g.etat==='ok'||g.vu),tri=(a,b)=>b.debut.localeCompare(a.debut);
+  const lig=(g,i)=>`<button type="button" class="dr" data-cg="${C.G.indexOf(g)}"><span class="dw"><b>${esc(g.emp)}</b><small>${perTxt(g)}</small></span><span style="text-align:right"><b class="${g.etat==='ok'?'evp':g.vu?'':'evm'}">${g.etat==='ok'?'✓ '+eur2(g.sb):g.etat==='sansAem'?'pas d\'AEM':(g.ecart>0?'+':'−')+eur2(Math.abs(g.ecart))}</b><br><small class="mute">${g.etat==='ok'?'':'bulletin '+eur2(g.sb)}</small></span></button>`;
+  openSheet(`<h2>Contrôle des salaires</h2><p class="small mute">Le brut de chaque bulletin est comparé au total des AEM du même employeur sur la même période. L'appli ne change jamais tes montants.${anaEnCours?` <b>Lecture en cours, encore ${anaReste} documents.</b>`:''}</p>
+   ${E.length?`<h3 class="dy">À vérifier</h3>${E.sort(tri).map(lig).join('')}`:'<p><b>Aucun écart.</b></p>'}
+   ${AP.length?`<h3 class="dy">Lus avec un modèle appris, à confirmer</h3>${AP.map(lig).join('')}`:''}
+   ${C.nonLus.length?`<h3 class="dy">Bulletins non lus</h3>${C.nonLus.map((x,i)=>`<div class="ti"><span>${esc(x.m.employeur)} · ${dd(x.m.debut)}/${x.m.debut.slice(0,4)}<br><small class="mute">${x.vide?'scan ou photo : ':''}${esc(x.d.name)}</small></span><span></span><button type="button" class="btn2" data-nl="${i}">${x.vide?'Saisir le brut':'Montrer où lire'}</button></div>`).join('')}`:''}
+   ${SA.length?`<h3 class="dy">Bulletin sans AEM sur la période</h3>${SA.sort(tri).map(lig).join('')}`:''}
+   ${OK.length?`<button type="button" class="btn2" id="ctT" style="width:100%;margin-top:14px">${ctTous?'Masquer':'Voir'} les conformes (${OK.length})</button>${ctTous?OK.sort(tri).map(lig).join(''):''}`:''}<div class="fbtn"><button class="btn2" id="ctX">Fermer</button></div>`);
+  $('ctX').onclick=()=>closeSheet();if($('ctT'))$('ctT').onclick=()=>{ctTous=!ctTous;openControle()};
+  $('panel').querySelectorAll('[data-cg]').forEach(b=>b.onclick=()=>detailControle(C.G[+b.dataset.cg]));
+  $('panel').querySelectorAll('[data-nl]').forEach(b=>b.onclick=()=>{const x=C.nonLus[+b.dataset.nl];x.vide?saisirBrut(x.d,x.m,{},openControle):openApprendre(x.d,'bp',x.m,openControle)})}
+function detailControle(g){const dA=g.A.filter(a=>a.doc);const aDoc=a=>{for(const m of a.ms){const d=(m.docs||[]).find(d=>d.id===a.doc);if(d)return d}return null};
+  const txt=g.etat==='ok'?'Les montants correspondent.':g.etat==='sansAem'?'Aucune AEM trouvée pour cet employeur sur cette période.':g.etat==='plus'?`Le bulletin dépasse les AEM de ${eur2(g.ecart)}. Il manque peut-être une AEM.`:`Les AEM dépassent le bulletin de ${eur2(-g.ecart)}. Il manque peut-être un bulletin.`;
+  openSheet(`<h2>${esc(g.emp)}</h2><p class="small mute">${perTxt(g)}</p><p class="${g.etat==='ok'?'':'rvwarn'}">${txt}</p><div class="f2 ctd"><div><b>Bulletin${g.B.length>1?'s':''} : ${eur2(g.sb)}</b>${g.B.map((b,i)=>`<button type="button" class="dr" data-cb="${i}"><span class="dw"><b>${eur2(b.brut)}</b><small>${b.mois?moisTxt(b.debut.slice(0,7)):perTxt(b)}</small></span>›</button>`).join('')}<div class="rvpi" id="ctP1"></div></div>
+   <div><b>AEM : ${eur2(g.sa)}</b>${g.A.map((a,i)=>`<button type="button" class="dr" data-ca="${i}"><span class="dw"><b>${eur2(a.b)}</b><small>${perTxt(a)}${a.saisi?' · montant de la presta':''}</small></span>›</button>`).join('')||'<p class="small mute">aucune</p>'}<div class="rvpi" id="ctP2"></div></div></div>
+   ${g.B.some(b=>b.mod)?'<button class="btn" id="cdM" style="width:100%;margin-top:10px">La lecture est juste : garder ce modèle</button>':''}<button type="button" class="btn2" id="cdA" style="width:100%;margin-top:10px">Mauvaise lecture du bulletin ? Montrer où lire</button>
+   <div class="fbtn"><button class="btn2" id="cdX">‹ Retour</button>${g.etat!=='ok'?`<button class="btn2" id="cdV">${g.vu?'Signaler de nouveau':'C\'est normal, ne plus signaler'}</button>`:''}</div>`);
+  const ici=()=>detailControle(g);if(g.B[0])previewInto($('ctP1'),g.B[0].d,g.B[0].p);const a0=dA[0]&&aDoc(dA[0]);a0?previewInto($('ctP2'),a0,dA[0].p):$('ctP2').remove();
+  $('panel').querySelectorAll('[data-cb]').forEach(b=>b.onclick=()=>{const x=g.B[+b.dataset.cb];openViewer(Object.assign({},x.d,{page:x.p}),ici)});$('panel').querySelectorAll('[data-ca]').forEach(b=>b.onclick=()=>{const x=g.A[+b.dataset.ca],d=x.doc&&aDoc(x);d?openViewer(Object.assign({},d,{page:x.p}),ici):toast('Aucun document joint pour cette AEM.')});
+  $('cdX').onclick=()=>openControle();$('cdA').onclick=()=>openApprendre(g.B[0].d,'bp',g.B[0].ms[0],openControle,g.B[0].p);if($('cdV'))$('cdV').onclick=async()=>{await ignorer(g.k,!g.vu);openControle()};
+  if($('cdM'))$('cdM').onclick=async()=>{for(const b of g.B)if(b.mod&&MOD.m[b.mod])MOD.m[b.mod].ok=1;await sauverMod();openControle()}}
+
+/* ---------- apprendre à lire : l'utilisateur entoure les infos ---------- */
+const sauverMod=async()=>{CALC=null;try{await db.doc('config/modeles').set({m:MOD.m,man:MOD.man})}catch(_){toast('Pas pu enregistrer.')}};
+const moisOpt=v=>MOISL.map((x,i)=>`<option value="${pad(i+1)}"${pad(i+1)===v?' selected':''}>${x}</option>`).join('');
+function saisirBrut(d,m,deja,retour){const p=deja.periode,ref=(p&&p.debut)||m.debut;openSheet(`<h2>${deja.brut?'Quel mois ?':'Saisir le brut'}</h2><p class="small mute">${esc(m.employeur)} · ${esc(d.name||'')}</p><div class="rvpi" id="sbP"></div><div class="f2 fld" style="margin-top:10px"><div><label for="sbM">Mois du bulletin</label><select id="sbM">${moisOpt(ref.slice(5,7))}</select></div><div><label for="sbY">Année</label><input type="number" id="sbY" value="${ref.slice(0,4)}"></div></div><div class="fld"><label for="sbB">Montant brut €</label><input type="text" inputmode="decimal" id="sbB" value="${deja.brut?String(deja.brut).replace('.',','):''}"></div><p class="small warn" id="sbE"></p><div class="fbtn"><button class="btn2" id="sbX">Annuler</button><button class="btn" id="sbO">Enregistrer</button></div>`);
+  previewInto($('sbP'),d,1);$('sbX').onclick=()=>retour();$('sbO').onclick=async()=>{const b=calc($('sbB').value),y=+$('sbY').value,mo=$('sbM').value;if(!(b>0)||!(y>2000&&y<2100)){$('sbE').textContent='Indique le montant brut et l\'année.';return}const memo=p&&!p.mois&&p.debut.slice(0,7)===y+'-'+mo;MOD.man[d.id]=[memo?{debut:p.debut,fin:p.fin,b}:{debut:`${y}-${mo}-01`,fin:iso(new Date(y,+mo,0)),mois:1,b}];await sauverMod();toast('Brut enregistré pour ce bulletin.');retour()}}
+const ETAPES={bp:[['employeur','texte','le nom de l\'employeur'],['periode','periode','la période : les dates, ou le mois'],['brut','brut','le montant brut (toutes les lignes s\'il n\'y a pas de total)']],aem:[['employeur','texte','le nom de l\'employeur'],['debut','date','la date d\'embauche'],['fin','date','la date de fin de contrat'],['heures','nombre','le nombre d\'heures'],['jours','nombre','le nombre de jours'],['brut','brut','le salaire brut']]};
+async function openApprendre(d,type,m,retour,page0){const E=ETAPES[type],emp=(m&&m.employeur)||'';let n=0,pg=page0||1,doc=null,T=[],tr=null;const champs={},vals={};
+  openSheet(`<h2>Montrer à l'appli où lire</h2><p class="small" id="apT"></p><div class="apz" id="apZ"><canvas id="apC"></canvas><div id="apO"><i id="apR" hidden></i></div></div><div class="fbtn" id="apPg" hidden><button class="btn2" id="apP1">‹ Page</button><button class="btn2" id="apP2">Page ›</button></div><p id="apV" role="status"></p><div class="fbtn"><button class="btn2" id="apX">Annuler</button><button class="btn2" id="apN">${type==='bp'?'Pas sur ce bulletin':'Pas sur ce document'}</button><button class="btn" id="apK" disabled>C'est bon</button></div>`);
+  const fin=()=>{doc&&doc.destroy();doc=null};$('apX').onclick=()=>{fin();retour()};
+  const B=await Local.blob(d.id);if(!B||!$('apC')){toast('Fichier absent de cet appareil.');return retour()}
+  const montrer=v=>v==null?'':typeof v==='number'?(E[n][1]==='brut'?eur2(v):num(v)):v.debut?(v.mois?moisTxt(v.debut.slice(0,7)):perTxt(v)):/^\d{4}-/.test(v)?dd(v)+'/'+v.slice(0,4):esc(v);
+  const etape=()=>{tr=null;$('apK').disabled=true;$('apR').hidden=true;$('apT').innerHTML=`<b>${n+1} / ${E.length}</b> · Entoure ou touche <b>${E[n][2]}</b>.`;$('apV').textContent=''};
+  const rendre=async()=>{const p=await doc.getPage(pg),v0=p.getViewport({scale:1}),W=$('apZ').clientWidth,v=p.getViewport({scale:W/v0.width*Math.min(2.5,devicePixelRatio||1)}),c=$('apC');c.width=v.width;c.height=v.height;c.style.width='100%';await p.render({canvasContext:c.getContext('2d'),viewport:v}).promise;T=Lecture.mots((await p.getTextContent()).items,v0.width,v0.height)};
+  try{doc=await ouvrirPdf(B);await rendre()}catch(_){fin();toast('Ce fichier ne peut pas être ouvert.');return retour()}
+  if(doc.numPages>1){$('apPg').hidden=false;$('apP1').onclick=async()=>{if(pg>1){pg--;await rendre();etape()}};$('apP2').onclick=async()=>{if(pg<doc.numPages){pg++;await rendre();etape()}}}
+  const O=$('apO'),R=$('apR');let a=null;const pos=e=>{const b=O.getBoundingClientRect();return{x:Math.max(0,Math.min(595,(e.clientX-b.left)/b.width*595)),y:Math.max(0,Math.min(842,(e.clientY-b.top)/b.height*842))}};
+  const tracer=r=>{R.hidden=false;R.style.cssText=`left:${r.x0/5.95}%;top:${r.y0/8.42}%;width:${(r.x1-r.x0)/5.95}%;height:${(r.y1-r.y0)/8.42}%`};
+  O.onpointerdown=e=>{a=pos(e);O.setPointerCapture(e.pointerId)};O.onpointermove=e=>{if(!a)return;const b=pos(e);tracer({x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y)})};O.onpointercancel=()=>{a=null};
+  O.onpointerup=e=>{if(!a)return;const b=pos(e);let r={x0:Math.min(a.x,b.x),x1:Math.max(a.x,b.x),y0:Math.min(a.y,b.y),y1:Math.max(a.y,b.y)};
+    if(r.x1-r.x0<6&&r.y1-r.y0<6){const w=T.map(t=>({t,q:Math.abs(t.y-3-a.y)+Math.max(0,t.x-a.x,a.x-t.x-t.w)})).sort((x,y)=>x.q-y.q)[0];if(!w||w.q>16){a=null;R.hidden=true;return}const l=T.filter(t=>Math.abs(t.y-w.t.y)<=2.5).sort((x,y)=>x.x-y.x),ec=E[n][1]==='brut'||E[n][1]==='nombre'?9:22;let i=l.indexOf(w.t),j=i;while(i>0&&l[i].x-(l[i-1].x+l[i-1].w)<ec)i--;while(j<l.length-1&&l[j+1].x-(l[j].x+l[j].w)<ec)j++;r={x0:l[i].x-2,x1:l[j].x+l[j].w+2,y0:w.t.y-10,y1:w.t.y+4}}
+    a=null;tracer(r);tr=Controle.apprendre(T,r,E[n][1]);$('apK').disabled=!tr;$('apV').innerHTML=tr?`Lu : <b>${montrer(tr.valeur)}</b>`:'<span class="warn">Je ne trouve pas cette info ici. Recommence en entourant seulement la valeur.</span>'};
+  const suite=async()=>{n++;if(n<E.length)return etape();fin();
+    const aBrut=vals.brut!=null,aPer=type==='bp'?vals.periode:vals.debut;if(!champs.brut&&!champs.periode&&!champs.debut&&!champs.heures){if(type==='bp')return saisirBrut(d,m,vals,retour);return retour()}
+    const id='m'+Date.now().toString(36);for(const k in MOD.m)if(MOD.m[k].type===type&&empSame(MOD.m[k].emp,emp||vals.employeur||''))delete MOD.m[k];
+    const util=type==='bp'?aBrut:aPer&&(aBrut||vals.heures!=null);if(util)MOD.m[id]={id,type,emp:emp||matchEmp(vals.employeur||''),txt:vals.employeur||'',champs,le:iso(today())};
+    if(type==='bp'){delete MOD.man[d.id];await sauverMod();if(!aBrut||!aPer)return saisirBrut(d,m,vals,retour);
+      const l=await lireDoc(d,emp).catch(()=>null);if(l){LECT[d.id]=l;await Local.meta('lectures',LECT)}
+      if(!l||!l.d.some(e=>e.b===vals.brut&&e.debut)){MOD.man[d.id]=[Object.assign({debut:vals.periode.debut,fin:vals.periode.fin,b:vals.brut,p:pg},vals.periode.mois?{mois:1}:{})]}CALC=null;await sauverMod();toast('C\'est retenu pour les prochains bulletins de cette société.');analyserFond();retour()}
+    else{await sauverMod();toast('C\'est retenu pour les prochaines AEM de cette société.');retour(util?{type:'aem',employeur:emp||vals.employeur||'',debut:vals.debut,fin:vals.fin||vals.debut,heures:vals.heures||0,jours:vals.jours||0,cachets:0,brut:vals.brut||0,net:0,page:pg}:null)}};
+  $('apK').onclick=()=>{if(!tr)return;champs[E[n][0]]=tr.champ;vals[E[n][0]]=tr.valeur;suite()};$('apN').onclick=()=>suite();etape()}
+
+/* ---------- carte Déclaration France Travail : uniquement les AEM ---------- */
+let fdM=null;
+function renderDeclFT(){const t=today();if(!fdM)fdM=iso(new Date(t.getFullYear(),t.getMonth()-1,1)).slice(0,7);const L=calc3().A.filter(a=>a.fin.slice(0,7)===fdM).sort((a,b)=>a.debut.localeCompare(b.debut)||a.emp.localeCompare(b.emp)),s=k=>L.reduce((x,a)=>x+(+a[k]||0),0);
+  const sans=M.filter(m=>(m.statut==='travaillee'||m.statut==='confirmee')&&workDays(m).some(d=>d.startsWith(fdM))&&!calc3().A.some(a=>a.ms.includes(m)&&a.debut.slice(0,7)<=fdM&&a.fin.slice(0,7)>=fdM)&&!(m.statut==='travaillee'&&couvert(m,'aem',fdM))).length;
+  $('fdC').innerHTML=`<div class="fdh"><b>Déclaration France Travail</b><span class="calnav"><button type="button" data-fd="-1" aria-label="Mois précédent">‹</button><span class="fdm">${moisTxt(fdM)}</span><button type="button" data-fd="1" aria-label="Mois suivant">›</button></span></div>
+   ${L.length?`<div class="fdt" role="table"><div class="fdr fdk" role="row"><span>Société et période</span><span>Jours</span><span>Heures</span><span>Brut</span></div>${L.map((a,i)=>`<button type="button" class="fdr" data-fa="${i}"><span><b>${esc(a.emp)}</b><small>${a.debut===a.fin?dd(a.debut):dd(a.debut)+' → '+dd(a.fin)}</small></span><span>${num(a.j)}</span><span>${num(a.h)} h</span><span>${eur2(a.b)}</span></button>`).join('')}<div class="fdr fdz" role="row"><span>Total du mois</span><span>${num(s('j'))}</span><span>${num(s('h'))} h</span><span>${eur2(s('b'))}</span></div></div>`:'<p class="small mute" style="margin:8px 0 0">Aucune AEM pour ce mois.</p>'}
+   ${sans?`<p class="small warn" style="margin:8px 0 0">${sans} presta${sans>1?'s':''} de ce mois n'${sans>1?'ont':'a'} pas encore d'AEM et ne ${sans>1?'sont':'est'} pas comptée${sans>1?'s':''}.</p>`:''}`;
+  $('fdC')._L=L}
+$('fdC').onclick=e=>{const n=e.target.closest('[data-fd]'),r=e.target.closest('[data-fa]');if(n){fdM=iso(new Date(+fdM.slice(0,4),+fdM.slice(5)-1+ +n.dataset.fd,1)).slice(0,7);renderDeclFT();return}
+  if(r){const a=$('fdC')._L[+r.dataset.fa];let d=null;for(const m of a.ms)d=d||(m.docs||[]).find(x=>x.id===a.doc);d?openViewer(Object.assign({},d,{page:a.p}),()=>closeSheet()):openForm(a.ms[0])}};
+
+/* ---------- corbeille ---------- */
+async function jeter(x){const id=db.collection('corbeille').doc().id;await db.doc('corbeille/'+id).set(Object.assign({le:new Date().toISOString()},x))}
+const jeterDocs=async(L,m)=>{for(const d of L)await jeter({quoi:'doc',d,m:{id:m.id,employeur:m.employeur||'',debut:m.debut,fin:m.fin||''}})};
+function openCorbeille(){const L=[...COR].sort((a,b)=>String(b.le).localeCompare(String(a.le))),nm=m=>`${esc(m.statut==='ft'?'France Travail':m.statut==='indispo'?'Indispo':m.employeur||'Sans nom')} · ${perTxt({debut:m.debut,fin:m.fin||m.debut})}`;
+  const doc=(d,i,j)=>`<div class="doc"><span class="dn">${esc(d.name||'Document')}<small>${DT[docKind(d)]||''}</small></span><button type="button" class="btn2" data-cv="${i}:${j}">Voir</button><button type="button" class="btn2" data-cr="${i}:${j}">Joindre à…</button></div>`;
+  openSheet(`<h2>Corbeille</h2><p class="small mute">Rien ne s'efface tout seul. La corbeille est la même sur tes appareils.</p>${L.map((x,i)=>`<div class="mq"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><span><b>${x.quoi==='presta'?nm(x.m):'Document retiré'}</b><br><small class="mute">${x.quoi==='presta'?(x.m.titre?esc(x.m.titre)+' · ':'')+`${(x.m.docs||[]).length} document(s) · `:'de '+nm(x.m)+' · '}supprimé le ${dd(x.le.slice(0,10))}</small></span>${x.quoi==='presta'?`<button type="button" class="btn" data-cs="${i}">Restaurer</button>`:''}</div><div class="docs" style="margin-top:6px">${(x.quoi==='presta'?x.m.docs||[]:[x.d]).map((d,j)=>doc(d,i,j)).join('')}</div></div>`).join('')||'<p>La corbeille est vide.</p>'}<div class="fbtn">${L.length?'<button class="del" id="coV">Vider la corbeille</button>':''}<button class="btn2" id="coX" style="flex:1">Fermer</button></div>`);
+  $('coX').onclick=()=>closeSheet();const at=s=>{const[i,j]=s.split(':').map(Number),x=L[i];return[x,x.quoi==='presta'?x.m.docs[j]:x.d]};
+  $('panel').querySelectorAll('[data-cv]').forEach(b=>b.onclick=()=>openViewer(at(b.dataset.cv)[1],openCorbeille));
+  $('panel').querySelectorAll('[data-cs]').forEach(b=>b.onclick=async()=>{b.disabled=true;const x=L[+b.dataset.cs];if(await saveM(Object.assign({},x.m))){await db.doc('corbeille/'+x.id).delete();toast('Presta restaurée avec ses documents.')}openCorbeille()});
+  $('panel').querySelectorAll('[data-cr]').forEach(b=>b.onclick=()=>{const[x,d]=at(b.dataset.cr);const P=M.filter(m=>m.statut!=='indispo').sort((a,b)=>b.debut.localeCompare(a.debut));openSheet(`<h2>Joindre à une presta</h2><p class="small mute">${esc(d.name||'')}</p><select id="cjS">${P.map(m=>`<option value="${esc(m.id)}"${m.id===x.m.id?' selected':''}>${nm(m)}</option>`).join('')}</select><div class="fbtn"><button class="btn2" id="cjX">Annuler</button><button class="btn" id="cjO">Joindre</button></div>`);$('cjX').onclick=openCorbeille;
+    $('cjO').onclick=async()=>{const m=P.find(y=>y.id===$('cjS').value);if(!m)return;$('cjO').disabled=true;if(!(m.docs||[]).some(y=>y.id===d.id)&&!(await saveM(Object.assign({},m,{docs:[...(m.docs||[]),d]}))))return;if(x.quoi==='doc')await db.doc('corbeille/'+x.id).delete();else await db.doc('corbeille/'+x.id).set({quoi:x.quoi,le:x.le,m:Object.assign({},x.m,{docs:x.m.docs.filter(y=>y.id!==d.id)})});toast('Document joint à '+(m.employeur||'')+'.');openCorbeille()}});
+  if($('coV'))$('coV').onclick=async()=>{const b=$('coV');if(!b.dataset.c){b.dataset.c=1;b.textContent='Sûr ? Effacer définitivement';return}b.disabled=true;for(const x of L){await db.doc('corbeille/'+x.id).delete();for(const d of x.quoi==='presta'?x.m.docs||[]:[x.d])await assets.delete(d.id).catch(()=>{})}toast('Corbeille vidée.');closeSheet(true)}}
+
+/* ---------- rappel de sauvegarde ---------- */
+function renderSauv(){const b=$('svR');b.hidden=true;if(!loaded||!M.length||!SAV||!SAV.le)return;let plus=0;try{plus=+localStorage.getItem('mi-sauv-plus')||0}catch(_){}
+  const j=Math.floor((Date.now()-new Date(SAV.le))/864e5);if(j<31||Date.now()<plus)return;b.hidden=false;b.innerHTML=`<b>Ta dernière sauvegarde a ${j} jours</b><p class="small mute" style="margin:2px 0 8px">Il n'y a aucune copie en ligne de tes données. Garde un .zip récent en lieu sûr.</p><div class="fbtn" style="margin:0"><button class="btn2" id="svP">Plus tard</button><button class="btn" id="svG">Sauvegarder</button></div>`;
+  $('svP').onclick=()=>{try{localStorage.setItem('mi-sauv-plus',Date.now()+7*864e5)}catch(_){}renderSauv()};$('svG').onclick=()=>{go('reglages');$('bkCard').scrollIntoView({block:'center'});$('bkGo').click()}}
+const noterSauv=()=>db.doc('config/sauvegarde').set({le:new Date().toISOString()}).catch(()=>{});
+
+/* ---------- double réservation : prévient sans bloquer ---------- */
+function conflits(r){if(!r.debut)return[];const W=new Set(workDays(Object.assign({},r,{dates:null})));return M.filter(m=>m.statut!=='ft'&&m.id!==r.id&&workDays(m).some(d=>W.has(d))).map(m=>({m,j:workDays(m).filter(d=>W.has(d))}))}
+const conflitTxt=L=>L.map(({m,j})=>`${m.statut==='indispo'?'indispo':(acr(m.employeur)||m.employeur||'Sans nom')+' ('+STAT[m.statut].toLowerCase()+')'} le ${rangesTxt(j)}`).join(', ');
+function aVerifier(r){const o=r.id&&M.find(x=>x.id===r.id);if(o&&o.debut===r.debut&&(o.fin||o.debut)===(r.fin||r.debut)&&!!o.nuit===!!r.nuit)return[];return conflits(r)}
+
 /* ---------- start ---------- */
 renderAll();
 const timer=0;
 (async()=>{
   db=await claude.use('db');
   if(!db){$('loadnote').textContent='Le stockage de cet appareil est indisponible (navigation privée ?). Rien ne peut être enregistré.';$('loadnote').style.display='block';return}
-  db.collection('missions').onSnapshot(s=>{M=s.docs.map(d=>Object.assign({id:d.id},d.data()));if(!s.metadata.fromCache){loaded=true;setTimeout(autoMergeFT,300);clearTimeout(timer);$('loadnote').style.display='none'}if($('sheet').hidden||!document.activeElement?.closest('#panel'))renderAll()},e=>{clearTimeout(timer);$('loadnote').textContent='Données inaccessibles pour le moment.';$('loadnote').style.display='block'});
+  db.collection('missions').onSnapshot(s=>{M=s.docs.map(d=>Object.assign({id:d.id},d.data()));if(!s.metadata.fromCache){{const p=loaded;loaded=true;if(!p)Local.meta('lectures').then(x=>{LECT=x||{};CALC=null;renderAll();setTimeout(analyserFond,1500)}).catch(()=>{});else{clearTimeout(analyserFond.t);analyserFond.t=setTimeout(analyserFond,2500)}}setTimeout(autoMergeFT,300);clearTimeout(timer);$('loadnote').style.display='none'}if($('sheet').hidden||!document.activeElement?.closest('#panel'))renderAll()},e=>{clearTimeout(timer);$('loadnote').textContent='Données inaccessibles pour le moment.';$('loadnote').style.display='block'});
+  db.collection('corbeille').onSnapshot(s=>{COR=s.docs.map(d=>Object.assign({id:d.id},d.data())).filter(x=>x.quoi==='presta'?x.m&&x.m.debut:x.d&&x.m&&x.m.debut);if(view==='contrats'&&$('sheet').hidden)renderBlocs()},()=>{});
+  db.doc('config/modeles').onSnapshot(s=>{MOD=s.exists?s.data()||{}:{};mig();CALC=null;clearTimeout(analyserFond.t);analyserFond.t=setTimeout(analyserFond,2500)},()=>{});
+  db.doc('config/sauvegarde').onSnapshot(s=>{SAV=s.exists?s.data():null;if(!SAV&&M.length)noterSauv();if(view==='accueil')renderSauv()},()=>{});
   db.doc('config/rappels').onSnapshot(s=>{IGN=s.exists?Object.assign({},(s.data()||{}).ignore||{}):{};renderAll()},()=>{});
   db.doc('config/alias').onSnapshot(s=>{AL=s.exists?Object.assign({},(s.data()||{}).map||{}):{}},()=>{});
   db.doc('config/acronymes').onSnapshot(s=>{A=s.exists?Object.assign({},(s.data()||{}).map||{}):{};renderAll()},()=>{});

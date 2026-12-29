@@ -34,10 +34,12 @@
     </div>
     <div class="rev" id="rev" style="margin-top:10px"></div>
     <div id="ftAlert"></div>
+    <div class="card" id="svR" hidden></div>
     <div class="card todo" id="todo" hidden></div>
+    <div class="card" id="fdC"></div>
     <p id="verdict" class="card" style="margin:12px 0 0"></p>
-    <h2 class="plein">Heures par mois</h2>
-    <div class="card plein" id="barsC"><div class="bars" id="bars"></div><div class="blab" id="blab"></div></div>
+    <h2 class="plein">Mois par mois</h2>
+    <div class="card plein" id="barsC"><div class="grc"><div class="persel light" id="grU"><button type="button" data-gu="h">Heures</button><button type="button" data-gu="b">Rémunération</button></div><div class="persel light" id="grP"><button type="button" data-gp="statut">Par statut</button><button type="button" data-gp="soc">Par société</button></div><label class="check" id="grFtW"><input type="checkbox" id="grFt"> France Travail</label></div><div class="bars" id="bars"></div><div class="blab" id="blab"></div><div class="grl" id="grL"></div></div>
     <div class="card plein" id="dlC" style="margin-top:12px"><b>Mes documents sur cette période</b><p class="small mute" id="dlInfo" style="margin:4px 0 10px"></p><button class="btn" id="dlZip" style="width:100%">Télécharger le dossier (.zip)</button><p class="small" id="dlMsg"></p></div>
     <h2 id="nextH">Prochaines prestas</h2>
     <div class="list" id="next"></div>
@@ -53,7 +55,9 @@
 </div></section>
 
 <section id="v-contrats" hidden><div class="wrap">
+  <button type="button" class="blo" id="mqB" hidden></button>
   <button class="btn" id="docAdd" style="width:100%;margin-top:12px">+ Ajouter des documents</button>
+  <button type="button" class="blo ct plein" id="ctB" hidden></button>
   <h3 style="margin:22px 0 6px">Mes documents</h3>
   <input type="search" id="dQ" placeholder="Chercher une société ou un fichier…">
   <div class="chips" id="dChips"></div>
@@ -63,6 +67,7 @@
   <div id="dpW3" class="f2"><div><label for="dpD">Du</label><input type="date" id="dpD"></div><div><label for="dpF">Au</label><input type="date" id="dpF"></div></div>
   <button class="btn2" id="dZip" style="width:100%;margin-top:10px">Télécharger les documents de la période (.zip)</button><p class="small" id="dZipMsg"></p>
   <div id="dList"></div>
+  <button type="button" class="btn2" id="coB" hidden style="width:100%;margin:18px 0"></button>
   <div id="oldDocs" hidden><div class="actions"><button class="btn" id="addAem">Ajouter une AEM (PDF ou photo)</button><button class="btn2" id="addMan">Saisie à la main</button><button class="btn2" id="addFT" style="grid-column:1/-1">+ Paiement France Travail</button></div>
   <div id="ftAlert2"></div>
   <div id="drop">Ou dépose tes PDF ici</div>
@@ -131,6 +136,7 @@
 <script src="vendor/jszip.min.js"></script>
 <script src="vendor/qrcode.js"></script>
 <script src="js/lecture.js"></script>
+<script src="js/controle.js"></script>
 <script src="js/local.js"></script>
 <script src="js/sync.js"></script>
 <script src="js/appli.js"></script>

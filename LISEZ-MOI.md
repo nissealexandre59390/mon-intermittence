@@ -38,6 +38,7 @@ Remplace les fichiers du dépôt par les nouveaux. Au lancement suivant, l'appli
 
 ## Fichiers
 - `js/lecture.js` : lecture locale des PDF (cases Unédic, AEM en texte, relevés France Travail)
+- `js/controle.js` : lecture des bulletins, modèles appris, comparaison avec les AEM
 - `js/local.js` : stockage sur l'appareil et import
 - `js/sync.js` : synchro chiffrée, facultative
 - `js/appli.js` : l'appli

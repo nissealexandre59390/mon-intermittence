@@ -4,7 +4,7 @@
    - Chaque changement attend dans la boîte de l'appareil destinataire, qui l'efface dès qu'il l'a enregistré. */
 (function(){
 'use strict';
-const TRANCHE=900000,LOT=550000,te=new TextEncoder(),td=new TextDecoder();
+const VERSION=2,TRANCHE=900000,LOT=550000,te=new TextEncoder(),td=new TextDecoder();
 let C=null,cle=null,etat={txt:'',err:false,occupe:false},fin=null,relance=false,minuteur=0;const vues=new Set();
 const b64=u=>{let s='';u=new Uint8Array(u);for(let i=0;i<u.length;i+=32768)s+=String.fromCharCode.apply(null,u.subarray(i,i+32768));return btoa(s)};
 const deb64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
@@ -22,7 +22,7 @@ const dechiffrer=async(u,lieu)=>new Uint8Array(await crypto.subtle.decrypt({name
 class Souci extends Error{}
 async function api(methode,chemin,q,corps,c){c=c||C;const u=new URL(`https://firestore.googleapis.com/v1/projects/${encodeURIComponent(c.projet)}/databases/(default)/documents/espaces/${c.espace}/${chemin}`);
   if(c.api)u.searchParams.set('key',c.api);for(const[k,v]of q||[])u.searchParams.append(k,v);let r;
-  for(let essai=0;;essai++){try{r=await fetch(u,{method:methode,headers:corps?{'Content-Type':'application/json'}:undefined,body:corps?JSON.stringify(corps):undefined,cache:'no-store',referrerPolicy:'origin'})}catch(_){r=null}
+  for(let essai=0;;essai++){const stop=new AbortController(),mt=setTimeout(()=>stop.abort(),corps&&JSON.stringify(corps).length>200000?90000:20000);try{r=await fetch(u,{signal:stop.signal,method:methode,headers:corps?{'Content-Type':'application/json'}:undefined,body:corps?JSON.stringify(corps):undefined,cache:'no-store',referrerPolicy:'origin'})}catch(_){r=null}clearTimeout(mt);
     if(r&&r.status<500)break;if(essai>=2)throw new Souci(r?'Firebase ne répond pas, nouvel essai plus tard.':navigator.onLine?'Firebase est injoignable, nouvel essai plus tard.':'Pas de connexion : la synchro reprendra au retour du réseau.');await new Promise(x=>setTimeout(x,800*(essai+1)))}
   if(r.ok)return r.json();let e={};try{e=(await r.json()).error||{}}catch(_){}
   if(r.status===404&&methode!=='DELETE'){if(/database/i.test(e.message||''))throw new Souci('La base Firestore n\'existe pas encore dans ce projet Firebase.');return null}
@@ -38,9 +38,9 @@ const oter=(coll,id)=>api('DELETE',coll+'/'+id);
 const boite=dev=>'b_'+dev;
 
 /* ---- un tour de synchro ---- */
-const cites=recs=>{const S=new Set();for(const r of recs)if(!r.suppr&&r.chemin.startsWith('missions/'))for(const d of r.data.docs||[])S.add(d.id);return S};
-async function annoncer(force){if(!force&&C.annonce&&Date.now()-C.annonce<6*36e5)return;await poser('appareils',C.moi,te.encode(JSON.stringify({nom:C.nom,vu:Date.now()})));C.annonce=Date.now();await sauver()}
-async function appareils(){const L=await lister('appareils',['c']),o=[];for(const d of L){if(!/^[a-z2-7]{16}$/.test(d.id))continue;try{const j=JSON.parse(td.decode(await dechiffrer(deb64(d.f.c.bytesValue),'appareils/'+d.id)));o.push({id:d.id,nom:String(j.nom).slice(0,40),vu:+j.vu||0})}catch(_){}}return o}
+const cites=recs=>{const S=new Set();for(const r of recs)for(const d of Local.docsDe(r))S.add(d.id);return S};
+async function annoncer(force){if(!force&&C.annonce&&C.v===VERSION&&Date.now()-C.annonce<6*36e5)return;await poser('appareils',C.moi,te.encode(JSON.stringify({nom:C.nom,vu:Date.now(),v:VERSION})));C.annonce=Date.now();C.v=VERSION;await sauver()}
+async function appareils(){const L=await lister('appareils',['c']),o=[];for(const d of L){if(!/^[a-z2-7]{16}$/.test(d.id))continue;try{const j=JSON.parse(td.decode(await dechiffrer(deb64(d.f.c.bytesValue),'appareils/'+d.id)));o.push({id:d.id,nom:String(j.nom).slice(0,40),vu:+j.vu||0,v:+j.v||1})}catch(_){}}return o}
 async function recevoir(){const B=boite(C.moi),L=await lister(B,['n']);let recu=0;
   for(const m of L.filter(x=>x.id.startsWith('a_'))){let j=null;try{const u=await prendre(B,m.id);j=u&&JSON.parse(td.decode(u))}catch(e){if(e instanceof Souci)throw e}
     if(j&&/^[a-z2-7]{16}$/.test(j.de)){recu+=await Local.fusionner(j.fiches||[]);const S=C.su[j.de]=C.su[j.de]||{f:{},d:null};for(const r of j.fiches||[])if(r&&r.chemin)S.f[r.chemin]=r.maj;
@@ -55,8 +55,9 @@ async function recevoir(){const B=boite(C.moi),L=await lister(B,['n']);let recu=
   return recu}
 async function envoyer(autres){let n=0;
   for(const a of autres){const S=C.su[a.id]=C.su[a.id]||{f:{},d:null},recs=await Local.toutes(),B=boite(a.id),ici=await Local.idsFichiers(),cit=cites(recs);
-    const F=recs.filter(r=>S.f[r.chemin]!==r.maj),bonjour=!S.bonjour;
-    if(F.length||bonjour){const lots=[[]];let t=0;for(const r of F){const l=JSON.stringify(r).length*1.2;if(t+l>LOT){lots.push([]);t=0}lots[lots.length-1].push(r);t+=l}
+    /* un appareil pas encore mis à jour ne connaît pas la corbeille : elle attendra qu'il le soit */
+    const F=recs.filter(r=>S.f[r.chemin]!==r.maj&&(a.v>=2||!r.chemin.startsWith('corbeille/'))).sort((x,y)=>(y.chemin.startsWith('corbeille/')?1:0)-(x.chemin.startsWith('corbeille/')?1:0)),bonjour=!S.bonjour,mq=[...cit].filter(i=>!ici.has(i)).sort().join(),redem=mq&&S.mq!==mq;
+    if(F.length||bonjour||redem){S.mq=mq;const lots=[[]];let t=0;for(const r of F){const l=JSON.stringify(r).length*1.2;if(t+l>LOT){lots.push([]);t=0}lots[lots.length-1].push(r);t+=l}
       const docs=[...ici].filter(i=>cit.has(i)),manque=[...cit].filter(i=>!ici.has(i));
       for(let i=0;i<lots.length;i++){await poser(B,'a_'+String(Date.now()).padStart(14,'0')+'_'+String(i).padStart(3,'0')+'_'+ident(6),te.encode(JSON.stringify({de:C.moi,fiches:lots[i],docs:i?[]:docs,manque:i?[]:manque})));for(const r of lots[i])S.f[r.chemin]=r.maj;n+=lots[i].length;S.bonjour=true;await sauver()}}
     /* on attend de savoir quels documents l'autre a déjà avant d'en envoyer */
@@ -81,6 +82,7 @@ function lireConfig(t){const v=k=>{const m=new RegExp('["\']?'+k+'["\']?\\s*:\\s
   if(!/^[a-z0-9][a-z0-9-]{3,40}$/.test(projet)||!/^[\w-]{20,80}$/.test(api))throw new Souci('Je ne retrouve pas « projectId » et « apiKey » dans ce texte. Copie tout le bloc firebaseConfig.');return{projet,api}}
 async function rejoindre(o){const N={projet:o.projet,api:o.api,espace:o.espace,cle:o.cle,moi:ident(16),nom:nomIci(),su:{},autres:[]};
   cle=await crypto.subtle.importKey('raw',deurl(N.cle),'AES-GCM',false,['encrypt','decrypt']);const avant=C;C=N;
+  try{await Local.meta('essai',1)}catch(e){C=avant;cle=null;throw new Souci(e&&e.bloque?e.message:'Cet appareil ne peut pas enregistrer l\'association.')}
   try{await annoncer(true)}catch(e){C=avant;cle=null;throw e}await sauver()}
 const creer=async t=>{const c=lireConfig(t);await rejoindre(Object.assign(c,{espace:ident(32),cle:url64(alea(32))}))};
 const lien=()=>location.origin+location.pathname+'#lien='+[C.projet,C.api,C.espace,C.cle].join('.');
